@@ -148,8 +148,10 @@ input[type=time],input[type=date]{min-width:0}
 .wknav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 
 /* ===== 帳票（A4横 1123×794px） ===== */
+@font-face{font-family:'PdfJP';src:url('fonts/NotoSansJP-Subset.ttf') format('truetype');font-display:block}
 .paper{width:1123px;height:794px;background:#fff;color:#000;padding:20px 28px;position:relative;overflow:hidden;
-  font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,sans-serif;font-size:10px;line-height:1.2}
+  font-family:'PdfJP',"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,sans-serif;font-size:10px;line-height:1.2}
+.paper tr.dt>td{border-top-style:dashed}
 .paper *{box-sizing:border-box}
 .paper table{border-collapse:collapse;table-layout:fixed}
 .paper td{border:1px solid #000;padding:0 3px;height:17px;vertical-align:middle;overflow:hidden;white-space:nowrap;font-weight:normal}
@@ -199,7 +201,7 @@ input[type=time],input[type=date]{min-width:0}
 
 <script>
 'use strict';
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.0';
 
 /* ---------- 基本ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1110,7 +1112,7 @@ function paperPage(r, s, h, D, p, n) {
       const sr = D.st[i];
       right = `<td class="wrap" rowspan="2" style="font-size:9px;${bot(k)}">${sr ? clip(esc(sr.text), 33) : ''}</td>`;
     }
-    body += `<tr><td class="c v" rowspan="2" style="${bot(k)}">${so ? f2(b) : ''}</td>
+    body += `<tr${k ? ' class="dt"' : ''}><td class="c v" rowspan="2" style="${bot(k)}">${so ? f2(b) : ''}</td>
       <td class="c" rowspan="2" style="${bot(k)}">${so && a != null && b != null ? f2(b - a) : ''}</td>
       <td class="c wrap" rowspan="2" style="${bot(k)}">${so ? clip(esc(so.color), 33) : ''}</td>
       <td class="wrap" rowspan="2" style="${bot(k)}">${so ? clip(esc(so.kubun), 33) : ''}</td>
@@ -1276,11 +1278,127 @@ function renderWeek(s, sun) {
   showPaper([paperWeek(s, sun)]);
 }
 
+/* ---------- ベクターPDF（帳票の線と文字をそのままPDFに書き込む） ---------- */
+const PDF_FONT_URL = 'fonts/NotoSansJP-Subset.ttf';
+const PDF_ASC = 1.16, PDF_DESC = 0.288;   /* Noto Sans JP の行の上下（em） */
+let pdfFontBytes = null;
+function getFontBytes() {
+  if (!pdfFontBytes) pdfFontBytes = fetch(PDF_FONT_URL).then(r => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); }).catch(e => { pdfFontBytes = null; throw e; });
+  return pdfFontBytes;
+}
+function cssColor(c) {
+  const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null;
+  const v = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+  if (v.length >= 4 && v[3] === 0) return null;
+  return window.PDFLib.rgb(v[0] / 255, v[1] / 255, v[2] / 255);
+}
+function drawDom(page, root, font, pw, ph) {
+  const L = window.PDFLib, R0 = root.getBoundingClientRect(), k = pw / R0.width;
+  const X = x => (x - R0.left) * k, Y = y => ph - (y - R0.top) * k;
+  const clipCache = new Map();
+  const clipOf = el => {   /* 祖先のうち overflow:hidden の箱をすべて重ねた範囲 */
+    if (!el || el === root.parentElement) return { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
+    if (clipCache.has(el)) return clipCache.get(el);
+    let c = clipOf(el.parentElement);
+    const p = el.parentElement;
+    if (p && p !== root.parentElement && getComputedStyle(p).overflow !== 'visible') {
+      const q = p.getBoundingClientRect();
+      c = { l: Math.max(c.l, q.left), t: Math.max(c.t, q.top), r: Math.min(c.r, q.right), b: Math.min(c.b, q.bottom) };
+    }
+    clipCache.set(el, c); return c;
+  };
+  const els = [root, ...root.querySelectorAll('*')];
+  /* 背景 */
+  els.forEach(el => {
+    const st = getComputedStyle(el), bg = cssColor(st.backgroundColor);
+    if (!bg || el === root || st.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect(), c = clipOf(el);
+    const l = Math.max(r.left, c.l), t = Math.max(r.top, c.t), rr = Math.min(r.right, c.r), b = Math.min(r.bottom, c.b);
+    if (rr - l < 0.1 || b - t < 0.1) return;
+    page.drawRectangle({ x: X(l), y: Y(b), width: (rr - l) * k, height: (b - t) * k, color: bg });
+  });
+  /* 罫線 */
+  els.forEach(el => {
+    const st = getComputedStyle(el); if (st.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect(), c = clipOf(el);
+    if (r.right < c.l || r.left > c.r || r.bottom < c.t || r.top > c.b) return;
+    [['Top', r.left, r.top, r.right, r.top, 1], ['Bottom', r.left, r.bottom, r.right, r.bottom, -1], ['Left', r.left, r.top, r.left, r.bottom, 1], ['Right', r.right, r.top, r.right, r.bottom, -1]].forEach(([s, x1, y1, x2, y2, sg]) => {
+      const w = parseFloat(st[`border${s}Width`]), sty = st[`border${s}Style`], color = cssColor(st[`border${s}Color`]);
+      if (!w || sty === 'none' || sty === 'hidden' || !color) return;
+      const h = s === 'Top' || s === 'Bottom', off = sg * w / 2;
+      const a = h ? { x: X(x1), y: Y(y1 + off) } : { x: X(x1 + off), y: Y(y1) }, b = h ? { x: X(x2), y: Y(y2 + off) } : { x: X(x2 + off), y: Y(y2) };
+      const o = { start: a, end: b, thickness: w * k, color };
+      if (sty === 'dashed') o.dashArray = [3 * k, 2 * k];
+      if (sty === 'dotted') o.dashArray = [1 * k, 1.5 * k];
+      page.drawLine(o);
+    });
+  });
+  /* 文字（画面と同じ位置に、1行ずつまとめて書く） */
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const rg = document.createRange();
+  let n;
+  while ((n = tw.nextNode())) {
+    const text = n.nodeValue; if (!text || !text.trim()) continue;
+    const el = n.parentElement, st = getComputedStyle(el); if (st.visibility === 'hidden') continue;
+    const fs = parseFloat(st.fontSize), color = cssColor(st.color) || L.rgb(0, 0, 0), bold = parseInt(st.fontWeight) >= 600, c = clipOf(el);
+    let ul = false; for (let a = el; a && a !== root.parentElement; a = a.parentElement) if (/underline/.test(getComputedStyle(a).textDecorationLine)) { ul = true; break; }
+    const cl = getComputedStyle(el).overflow !== 'visible' ? (() => { const q = el.getBoundingClientRect(); return { l: Math.max(c.l, q.left), t: Math.max(c.t, q.top), r: Math.min(c.r, q.right), b: Math.min(c.b, q.bottom) }; })() : c;
+    let run = null;
+    const flush = () => {
+      if (!run || !run.s.trim()) { run = null; return; }
+      const size = fs * k, base = run.bottom - PDF_DESC * fs;
+      const o = { x: X(run.left), y: Y(base), size, font, color };
+      if (bold) page.pushOperators(L.pushGraphicsState(), L.setTextRenderingMode(L.TextRenderingMode.FillAndOutline), L.setLineWidth(size * 0.03), L.setStrokingColor(color));
+      try { page.drawText(run.s, o); } catch (e) { page.drawText(run.s.replace(/[^\u0000-￿]/g, '?'), o); }
+      if (bold) page.pushOperators(L.popGraphicsState());
+      if (ul) { const uy = Y(base + fs * 0.14); page.drawLine({ start: { x: X(run.left), y: uy }, end: { x: X(run.right), y: uy }, thickness: Math.max(0.6, fs * 0.06) * k, color }); }
+      run = null;
+    };
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      rg.setStart(n, i); rg.setEnd(n, i + 1);
+      const rs = rg.getClientRects(); if (!rs.length) { continue; }
+      const r = rs[rs.length - 1];
+      const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+      if (cx < cl.l || cx > cl.r || cy < cl.t || cy > cl.b) { flush(); continue; }
+      if (run && Math.abs(r.bottom - run.bottom) < 0.6 && Math.abs(r.left - run.right) < 0.6) { run.s += ch; run.right = r.right; }
+      else { flush(); run = { s: ch, left: r.left, right: r.right, bottom: r.bottom, h: r.height }; }
+    }
+    flush();
+  }
+}
+async function buildVectorPDF(pages, pw, ph, onPage) {
+  await loadScript('lib/pdf-lib.min.js');
+  await loadScript('lib/fontkit.umd.min.js');
+  const L = window.PDFLib;
+  const doc = await L.PDFDocument.create();
+  doc.registerFontkit(window.fontkit);
+  const font = await doc.embedFont(await getFontBytes(), { subset: true });
+  await document.fonts.load('10px PdfJP'); await document.fonts.load('bold 10px PdfJP'); await document.fonts.ready;
+  const host = $('#paper-host');
+  for (let i = 0; i < pages.length; i++) {
+    if (onPage) onPage(i);
+    host.innerHTML = pages[i];
+    const page = doc.addPage([pw, ph]);
+    drawDom(page, host.firstElementChild, font, pw, ph);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  host.innerHTML = '';
+  doc.setTitle('試錐日報'); doc.setProducer('試錐日報アプリ'); doc.setCreator('試錐日報アプリ');
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
+const dkey = d => (d || '').replace(/-/g, '');
+const dspan = reps => { const ds = reps.map(r => r.date).filter(Boolean).sort(); return ds.length ? (ds[0] === ds[ds.length - 1] ? dkey(ds[0]) : `${dkey(ds[0])}-${dkey(ds[ds.length - 1])}`) : todayStr().replace(/-/g, ''); };
+
 /* ---------- PDF作成 ---------- */
 function loadScript(src) {
   return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 async function buildPDF(pages) {
+  try { return await buildVectorPDF(pages, 841.89, 595.28, i => { $('#busy').textContent = pages.length > 1 ? `PDFを作成しています…（${i + 1}／${pages.length}ページ）` : 'PDFを作成しています…'; }); }
+  catch (e) { console.error('vector PDF failed, using image PDF', e); return buildRasterPDF(pages); }
+}
+async function buildRasterPDF(pages) {
   await loadScript('lib/html2canvas.min.js');
   await loadScript('lib/jspdf.umd.min.js');
   const host = $('#paper-host');
@@ -1321,7 +1439,7 @@ async function makePDF(r) {
   }
   if (inFrame()) return trialNotice();
   const h = hole(r.holeId), s = site(h.siteId);
-  const res = await sendPDF(paperPages(r), `試錐日報_${safeName(s.name)}_${safeName(h.name)}_${(r.date || '').replace(/-/g, '')}.pdf`);
+  const res = await sendPDF(paperPages(r), `${dkey(r.date)}_試錐日報_${safeName(s.name)}_${safeName(h.name)}.pdf`);
   if (res === 'shared' || res === 'saved') { r.pdfAt = Date.now(); touch(); }
 }
 async function makeWeekPDF(s, sun) {
@@ -1329,7 +1447,7 @@ async function makeWeekPDF(s, sun) {
   const E = siteReports(s.id).filter(r => r.date && r.date <= days[6]).flatMap(r => soilErrors(r).map(m => `${hole(r.holeId).name} ${fmtDate(r.date)}：${m}`));
   if (!(await guardSoils(E))) return;
   if (inFrame()) return trialNotice();
-  await sendPDF([paperWeek(s, sun)], `週報_${safeName(s.name)}_${days[0].replace(/-/g, '')}-${days[6].replace(/-/g, '')}.pdf`);
+  await sendPDF([paperWeek(s, sun)], `${dkey(days[0])}-${dkey(days[6])}_週報_${safeName(s.name)}.pdf`);
 }
 
 /* ---------- 孔ごとの地層（日をまたいだ層をつなげる） ---------- */
@@ -1576,7 +1694,7 @@ async function makeColumnPDF(h) {
     const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a3', compress: true });
     columnPages(h).forEach((c, i) => { if (i) pdf.addPage('a3', 'portrait'); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 420); });
     $('#busy').hidden = true;
-    const res = await shareOrSave(pdf.output('blob'), `簡易柱状図_${safeName(site(h.siteId).name)}_${safeName(h.name)}.pdf`, 'application/pdf');
+    const res = await shareOrSave(pdf.output('blob'), `${dkey((reportsOf(h.id)[0] || {}).date) || todayStr().replace(/-/g, '')}_簡易柱状図_${safeName(site(h.siteId).name)}_${safeName(h.name)}.pdf`, 'application/pdf');
     if (res !== 'cancel') toast(res === 'shared' ? 'PDFを送りました' : 'PDFを保存しました');
   } catch (e) { console.error(e); $('#busy').hidden = true; await ask('PDFを作れませんでした', '一度アプリを閉じて開き直してから、もう一度お試しください。', [{ t: 'OK', v: '' }]); }
 }
@@ -1693,7 +1811,7 @@ async function makeXML(h) {
     await loadScript('lib/encoding.min.js');
     const xml = buildXML(h);
     const bytes = new Uint8Array(window.Encoding.convert(window.Encoding.stringToCode(xml), { to: 'SJIS', from: 'UNICODE' }));
-    const res = await shareOrSave(new Blob([bytes], { type: 'application/xml' }), `柱状図_${safeName(site(h.siteId).name)}_${safeName(h.name)}.xml`, 'application/xml');
+    const res = await shareOrSave(new Blob([bytes], { type: 'application/xml' }), `${dkey((reportsOf(h.id)[0] || {}).date) || todayStr().replace(/-/g, '')}_柱状図_${safeName(site(h.siteId).name)}_${safeName(h.name)}.xml`, 'application/xml');
     if (res !== 'cancel') toast('XMLを書き出しました');
   } catch (e) { console.error(e); await ask('XMLを作れませんでした', '一度アプリを閉じて開き直してから、もう一度お試しください。', [{ t: 'OK', v: '' }]); }
 }
@@ -1704,7 +1822,7 @@ async function bundlePDF(reps, name) {
   const E = reps.flatMap(r => soilErrors(r).map(m => `${hole(r.holeId).name} ${fmtDate(r.date)}：${m}`));
   if (!(await guardSoils(E))) return;
   if (inFrame()) return trialNotice();
-  const res = await sendPDF(reps.flatMap(r => paperPages(r)), name);
+  const res = await sendPDF(reps.flatMap(r => paperPages(r)), `${dspan(reps)}_${name}`);
   if (res === 'shared' || res === 'saved') { const now = Date.now(); reps.forEach(r => { r.pdfAt = now; }); touch(); }
 }
 
