@@ -141,6 +141,46 @@ input[type=time],input[type=date]{min-width:0}
 #busy{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:700}
 #busy[hidden]{display:none}
 
+/* 使い方 */
+.helpbtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--pri);border-radius:16px;padding:12px 14px;margin-bottom:14px}
+.helpbtn .ic{flex:0 0 40px;height:40px;border-radius:12px;background:var(--pri);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700}
+.helpbtn b{display:block;font-size:17px}
+.helpbtn small{display:block;color:var(--sub);font-size:13.5px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:14px;position:sticky;top:calc(env(safe-area-inset-top) + 64px);z-index:10}
+.seg button{min-height:46px;border:0;border-radius:10px;background:none;font-size:15px;font-weight:700;color:var(--sub);line-height:1.25;padding:4px 6px}
+.seg button.on{background:var(--pri);color:#fff}
+.gd h3{font-size:17px;margin:20px 2px 8px}
+.gd h3:first-child{margin-top:4px}
+.gd p,.gd li{font-size:15.5px}
+.gd .card p{margin:0 0 8px}
+.gd .card p:last-child{margin:0}
+.gd ul,.gd ol{margin:4px 0 0;padding-left:1.3em}
+.gd li{margin-bottom:5px}
+.alert{background:color-mix(in srgb,var(--danger) 9%,var(--card));border:1.5px solid var(--danger);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+.alert b.h{display:block;color:var(--danger);font-size:17px;margin-bottom:4px}
+.steps{counter-reset:st;list-style:none;padding:0!important;margin:0}
+.steps>li{counter-increment:st;position:relative;padding-left:38px;margin-bottom:10px}
+.steps>li::before{content:counter(st);position:absolute;left:0;top:0;width:27px;height:27px;border-radius:50%;background:var(--pri);color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.flow{position:relative;margin:0 0 12px;padding-left:18px;border-left:3px solid var(--pri-soft)}
+.flow>.ph{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.flow>.ph::before{content:"";position:absolute;left:-27px;top:14px;width:13px;height:13px;border-radius:50%;background:var(--pri);border:3px solid var(--bg)}
+.flow>.ph>b{display:block;font-size:15px;color:var(--pri);margin-bottom:2px}
+.flow>.ph.hot{border:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 7%,var(--card))}
+.flow>.ph.hot::before{background:var(--acc)}
+.flow>.ph.hot>b{color:var(--acc)}
+.flow .must{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--acc);border-radius:999px;padding:0 8px;margin-left:4px;vertical-align:1px}
+.gd details{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
+.gd summary{list-style:none;cursor:pointer;padding:14px 44px 14px 14px;position:relative;font-weight:700;font-size:16px;min-height:52px}
+.gd summary::-webkit-details-marker{display:none}
+.gd summary::after{content:"＋";position:absolute;right:16px;top:13px;color:var(--pri);font-size:18px}
+.gd details[open] summary::after{content:"－"}
+.gd summary small{display:block;font-weight:normal;color:var(--sub);font-size:13px}
+.gd .shotw{padding:0 14px 14px}
+.gd .shot{display:block;width:100%;height:auto;max-width:320px;margin:0 auto 12px;border-radius:18px;border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.12);background:var(--bg)}
+.gd .nums{list-style:none;padding:0;margin:0}
+.gd .nums li{position:relative;padding-left:34px;margin-bottom:8px}
+.gd .nums li i{position:absolute;left:0;top:1px;width:25px;height:25px;border-radius:50%;background:#e0382b;color:#fff;font-style:normal;font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:center}
+
 /* 閲覧（帳票プレビュー） */
 .pv{overflow:hidden;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.25);margin:0 auto 12px;background:#fff}
 .pv>.paper{transform-origin:0 0}
@@ -201,7 +241,7 @@ input[type=time],input[type=date]{min-width:0}
 
 <script>
 'use strict';
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.4.1';
 
 /* ---------- 基本ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -271,11 +311,12 @@ const blankReport = () => ({
   cond: blankCond(),
   casing: [{ d: 'φ140', from: '', to: '' }, { d: 'φ115', from: '', to: '' }, { d: 'φ86', from: '', to: '' }],
   workers: [blankWorker('調査技士'), blankWorker('調査助手'), blankWorker('調査助手'), blankWorker('')],
-  times: [], soils: [], nvals: [], drills: [], tests: [], rocks: [], note: '',
+  times: [], soils: [], nvals: [], drills: [], tests: [], rocks: [], note: '', casingChk: false,
   createdAt: Date.now(), updatedAt: Date.now(), pdfAt: 0,
 });
 /* 古い版のデータを今の形に直す */
 function migrate(r) {
+  if (r.casingChk === undefined) r.casingChk = true;
   const b = blankReport();
   for (const k of Object.keys(b)) if (r[k] === undefined) r[k] = clone(b[k]);
   r.cond = Object.assign(blankCond(), r.cond || {});
@@ -290,6 +331,7 @@ function migrate(r) {
   if (Array.isArray(r.tests) && r.tests.some(t => typeof t === 'string')) r.tests = r.tests.filter(t => typeof t === 'string').map(k => ({ kind: k, from: '', to: '', memo: '' }));
   if (Array.isArray(r.samples)) { r.samples.forEach(s => r.tests.push({ kind: s.kind === 'その他' ? 'その他の試験' : s.kind, from: s.from || '', to: s.to || '', memo: s.memo || '' })); delete r.samples; }
   r.drills.forEach(d => { if (!Array.isArray(d.hole)) d.hole = []; });
+  r.nvals.forEach(t => t.iv.forEach(v => { if (!String(v.b || '').trim() && (v.c === '10' || v.c === '5')) v.c = ''; }));
   return r;
 }
 const site = id => S.sites.find(x => x.id === id);
@@ -374,7 +416,7 @@ function setPath(o, p, v) {
 /* ---------- 計算 ---------- */
 function nCalc(t) {
   let b = 0, c = 0, filled = 0;
-  for (const v of t.iv) { const bb = num(v.b), cc = num(v.c); if (bb != null) b += bb; if (cc != null) c += cc; if (bb != null && cc != null) filled++; }
+  for (const v of t.iv) { const bb = num(v.b), cc = num(v.c); if (bb == null) continue; b += bb; if (cc != null) { c += cc; filled++; } }
   const s = num(t.start);
   const end = s != null ? s + c / 100 : null;
   const capped = b >= 50 && c < 30;
@@ -399,6 +441,12 @@ function warnings(r) {
   if (r.cond.hannyu.includes('モノレール運搬 300m以上') && !r.cond.monoM) w('cond', 'モノレール運搬（300m以上）の架設延長が未入力です');
   if (r.cond.hannyu.includes('その他') && !r.cond.hannyuEtc.trim()) w('cond', '搬入方法の「その他」の内容が未入力です');
   if (r.cond.yosui.includes('その他') && !r.cond.yosuiEtc.trim()) w('cond', '作業用水の「その他」の内容が未入力です');
+  if ((r.status || '通常') === '通常') {
+    if (r.water.after === '') w('water', '作業後の孔内水位が未入力です（作業の終わりに測って入れてください）');
+    if (!r.casingChk) w('water', r.casing.some(c => num(c.to) != null)
+      ? 'ケーシングの深度が前の日のままです。今日の最終深度に直すか、変わっていなければ「前日と同じ」を押してください'
+      : 'ケーシングの深度が未入力です。使っていない場合は「ケーシングなし」を押してください');
+  }
   const wb = num(r.water.after);
   if (e != null && wb != null && wb > e + 0.001) w('water', '作業後の孔内水位が到達深度より深くなっています');
   r.workers.forEach((x, i) => {
@@ -424,6 +472,7 @@ function warnings(r) {
     t.iv.forEach((v, j) => {
       const bb = num(v.b), cc = num(v.c);
       if (bb != null && cc == null) w('nvals', `${n}の${j + 1}区間目の貫入量が未入力です`);
+      if (bb == null && cc != null) w('nvals', `${n}の${j + 1}区間目は貫入量だけ入っています（回数を入れるか、貫入量を消してください）`);
       if (cc != null && cc > 10) w('nvals', `${n}の${j + 1}区間目の貫入量が10cmを超えています`);
     });
     if (c.filled === t.iv.length && c.filled > 0 && c.b < 50 && c.c < 30) w('nvals', `${n}は50回未満なのに貫入量が30cmに足りません`);
@@ -453,7 +502,7 @@ function warnings(r) {
 const SECTIONS = [
   { id: 'basic', t: '基本情報', st: r => r.date && r.writer && r.weather.length ? ['入力済', 1] : ['日付・天候・記入者', 0] },
   { id: 'cond', t: '現場条件', st: r => r.cond.ashiba || r.cond.hannyu.length || r.cond.kussaku ? ['設定済', 1] : ['足場・搬入・掘削方法など', 0] },
-  { id: 'water', t: '孔内水位・ケーシング', st: r => { const n = ['before', 'after'].filter(k => r.water[k] !== '').length; return n ? [`水位 ${n}/2`, n === 2] : ['未入力', 0]; } },
+  { id: 'water', t: '孔内水位・ケーシング', st: r => { const n = ['before', 'after'].filter(k => r.water[k] !== '').length; return n || r.casingChk ? [`水位 ${n}/2${r.casingChk ? '・ケーシング✓' : ''}`, n === 2 && r.casingChk] : ['未入力', 0]; } },
   { id: 'workers', t: '作業員・移動', st: r => { const n = r.workers.filter(x => x.name).length; return n ? [`${n}名`, 1] : ['未入力', 0]; } },
   { id: 'times', t: '作業時間', st: r => r.times.length ? [`${r.times.length}件`, 1] : ['未入力', 0] },
   { id: 'soils', t: '土質', st: r => r.soils.length ? [`${r.soils.length}層`, 1] : ['未入力', 0] },
@@ -509,6 +558,7 @@ function render() {
   if (kind === 'v' && report(id)) return renderView(report(id));
   if (kind === 'c' && hole(id)) return renderColumn(hole(id));
   if (kind === 'w' && site(id) && /^\d{4}-\d{2}-\d{2}$/.test(sec || '')) return renderWeek(site(id), sec);
+  if (kind === 'help') return renderHelp(id === 'detail' ? 'detail' : 'basic');
   return renderSites();
 }
 addEventListener('popstate', () => { const h = location.hash || '#/'; if (h.startsWith('#/') && h !== curRoute) { curRoute = h; render(); scrollTo(0, 0); } });
@@ -527,6 +577,7 @@ function renderSites() {
       : 'ブラウザのメニュー（︙）から「ホーム画面に追加」または「アプリをインストール」を選ぶと、電波がなくても使えるアプリになります。'}
     <div class="row"><button class="btn ghost sm" data-act="hideInstall">閉じる</button></div></div>` : '';
   app.innerHTML = `${install}
+    <button class="helpbtn" data-go="#/help"><span class="ic">?</span><span><b>使い方・注意事項${lsGet('helpSeen') ? '' : '<span class="tag">はじめに読んでください</span>'}</b><small>データが消えないための注意、1日の入力の流れ、画面ごとの説明</small></span></button>
     <ul class="list">${list.map((s, i) => {
       const hs = holesOf(s.id);
       return `<li class="item"><button class="go" data-go="#/s/${s.id}"><b>${esc(s.name)}${i === 0 && s.used ? '<span class="tag">前回</span>' : ''}</b>
@@ -606,6 +657,134 @@ function renderSection(r, sec) {
   live();
 }
 
+/* ---------- 使い方・注意事項 ---------- */
+const HELP_SHOTS = [
+  { f: '01-home', t: '現場の一覧', s: 'アプリを開いて最初の画面', n: [
+    'この「使い方・注意事項」を開きます。',
+    '現場を押すと、その現場の孔番号の一覧に進みます。「前回」は最後に使った現場です。',
+    '「⋯」から、現場名の変更・この現場のデータ書き出し・削除ができます。',
+    '初めての現場は「＋ 新しい現場を追加」で、調査件名を入れて作ります。',
+    '「全データ書き出し」で、このスマホのデータをファイルにします。代わりの人への引き継ぎや機種変更のときは、そのファイルを「データ読み込み」で取り込みます。'] },
+  { f: '02-holes', t: '孔番号の一覧', s: '現場を選んだあとの画面', n: [
+    '孔番号を押すと、作業日の一覧に進みます。最後の作業日と深度が表示されます。',
+    '新しい孔は「＋ 孔番号を追加」で作ります。',
+    '「週報を作る」で、日曜〜土曜の週報をPDFにできます。',
+    '「日報をまとめてPDF」で、この現場の日報を1つのPDFにまとめます。'] },
+  { f: '03-days', t: '作業日の一覧', s: '孔番号を選んだあとの画面', n: [
+    '「＋ 作業日を追加」で今日の日報を作ります。前の日の到達深度・現場条件・ケーシング・作業員が引き継がれます。',
+    '「PDF作成」はPDFを作った日時、「⚠」は確認が必要な項目の数です。PDF作成のタグがない日は、まだ送っていません。',
+    '「閲覧」は帳票を見るだけ、「編集」は入力の画面に進みます。',
+    'この孔の簡易柱状図（確認用）・柱状図XML・日報のまとめPDFを出せます。',
+    '岩盤を掘る孔は「岩盤用」にすると、岩盤掘進記録の入力が増えます。'] },
+  { f: '04-menu', t: '日報の項目一覧', s: '「編集」を押したあとの画面', n: [
+    '入力漏れや入力ミスの可能性がある項目が、ここにまとめて出ます。',
+    '項目ごとのボタンです。入力が済むと「✓」が付き、確認が必要なところには「⚠」が付きます。',
+    '「帳票を確認」で、会社の日報様式の形で見直せます。',
+    '「PDFで送る」で、PDFを作ってLINE WORKSなどで送ります。'] },
+  { f: '05-basic', t: '基本情報', s: '作業日・天候・作業区分・掘進長', n: [
+    '作業日と日報No.です。日報No.は自動で付きます。',
+    '天候は複数選べます（例：晴のち曇は両方）。',
+    '雨天中止・待機の日は、作業区分で選んでください。',
+    '前日と本日の到達深度は自動で決まります。本日の到達深度は、土質の一番深い下端です。'] },
+  { f: '06-water', t: '孔内水位・ケーシング', s: '作業後の水位とケーシングを忘れずに', n: [
+    '作業前の孔内水位を入れます。',
+    '作業後の孔内水位です。忘れやすいので、作業の終わりに必ず入れてください。',
+    'ケーシングは前の日の深度を引き継いでいます。今日の最終深度に直してください。',
+    'ケーシングを延ばしていない日は「前日と同じ」を押します。押すまで ⚠ が出ます。'] },
+  { f: '07-workers', t: '作業員・移動', s: '作業時間・宿泊・移動', n: [
+    '1人目（オペレーター）の作業時間を入れると、ほかの人にも同じ時間が入ります。違う人だけ直します。',
+    '宿泊・通勤は毎日選びます（前の日から引き継ぎません）。',
+    '移動も毎日選びます。移動しなかった日は「移動なし」です。新しい区間は「＋ 新しい区間を追加」で登録します。'] },
+  { f: '08-times', t: '作業時間', s: '帳票の作業時間の欄と週報に使います', n: [
+    '何時から何時までかを入れます。帳票の作業時間の欄に自動で線を引きます。',
+    '工種（小運搬・仮設・掘進・試験・その他）を選びます。',
+    '作業内容を入れると、帳票の線の上と週報に記載されます。'] },
+  { f: '09-soils', t: '土質', s: '上から順につなげて入力', n: [
+    '前日の最後の地層が表示されます。',
+    '1層目が前日と同じ層なら「前日の層の続き」を選びます。柱状図で1つの層につながります。',
+    '上端は自動で決まるので、下端の深度だけ入れます。',
+    '次の層は「＋ 次の層を追加」で増やします。消すときは一番下の層からです。'] },
+  { f: '10-nvals', t: 'N値（標準貫入試験）', s: '回数を入れた区間にだけcmが入ります', n: [
+    '試験の開始深度です。前の試験の1m下が自動で入ります。',
+    '打撃回数を入れた区間にだけ、貫入量（10cm）が自動で入ります。回数を消すとcmも消えます。50回で打ち止めのときは、その区間のcmを実際の値（例：5cm）に直してください。',
+    '区間の追加・削除、5cm×6区間への切り替えができます。',
+    'N値と試験区間が自動で計算されます。50回に達すると「打ち止め」と出ます。'] },
+  { f: '11-drills', t: '掘進状況・孔内状況', s: '掘進した区間ごとに記録', n: [
+    '掘進した区間です。前の件の下端から始まります。',
+    '孔内状況（逸水・崩壊など）を選びます。複数選べます。',
+    '問題があった区間は「問題あり」にして、内容（逸水量、対応など）を書きます。'] },
+  { f: '12-tests', t: '試験・サンプリング・検層', s: '1回ずつ追加します', n: [
+    '種類を選びます。帳票の計測・試験の欄にチェックが入ります。',
+    '深度（区間）を入れます。帳票の掘進状況の欄にも記載されます。'] },
+  { f: '13-view', t: '帳票の確認とPDF', s: '送る前の見直し', n: [
+    '会社の日報様式の形で表示されます。2本指で拡大して確認できます。',
+    '「PDFで送る」を押すと、共有の画面が開くので、LINE WORKSなどを選んで送ります。'] },
+  { f: '14-column', t: '簡易柱状図・XML', s: '作業日の一覧の「簡易柱状図・XML」', n: [
+    'これまでの日報から作った簡易柱状図（確認用）です。土質のつながりやN値を確認できます。',
+    '簡易柱状図をPDF（A3縦）で出力します。',
+    '柱状図のXML（ボーリング交換用データ）を出力します。'] },
+];
+const HELP_EXTRA = [
+  ['現場条件', '足場・地盤勾配・掘進角度・搬入方法・作業用水・使用機械・掘削方法を選びます。前の作業日の設定を引き継ぐので、変わった日だけ直します。'],
+  ['岩盤掘進記録（岩盤用の孔だけ）', '指定深度ごとに掘進速度・ビット・給圧・回転数などを入れます。追加すると前の区間の条件が入るので、変わったところだけ直します。'],
+  ['備考', '連絡事項、来客、立会い、機械の不具合などを書きます。作業員の移動は、帳票ではこの下に自動で付け足されます。'],
+];
+function renderHelp(tab) {
+  setBar('使い方・注意事項', tab === 'detail' ? '画面ごとの詳しい使い方' : '注意事項・簡単な使い方・1日の流れ', '#/');
+  lsSet('helpSeen', '1');
+  const seg = `<div class="seg"><button class="${tab === 'basic' ? 'on' : ''}" data-go="#/help">注意事項と<br>簡単な使い方</button><button class="${tab === 'detail' ? 'on' : ''}" data-go="#/help/detail">詳しい使い方<br>（画面ごと）</button></div>`;
+  const basic = `<div class="alert"><b class="h">⚠ データが消えないために</b>
+      <p>入力した日報は、<b>このスマホの中だけ</b>に保存されます。会社のサーバーやクラウドには送られていません。次のことをすると、<b>入力したデータがすべて消えることがあります</b>。</p>
+      <ul><li>ブラウザの「履歴とWebサイトデータの消去」「キャッシュ・Cookieの削除」「サイトデータの削除」</li>
+        <li>ホーム画面から「試錐日報」のアプリを削除する</li>
+        <li>スマホの初期化・機種変更</li>
+        <li>ホーム画面に追加せず、ブラウザのまま使う（しばらく開かないと、自動で消されることがあります）</li>
+        <li>スマホの空き容量がほとんどない</li></ul></div>
+    <div class="card"><p><b>そのため、次のことを守ってください。</b></p>
+      <ul><li><b>その日のうちにPDFを送る</b>：PDFを送っておけば、スマホのデータが消えても日報は会社に残ります。作業日の一覧で「PDF作成」のタグが付いているか確かめてください。</li>
+        <li><b>直したら送り直す</b>：送ったあとに内容を直したときは、もう一度PDFを送ってください。</li>
+        <li><b>機種変更や長い休みの前</b>：ホーム画面の「全データ書き出し」でファイルを作り、LINE WORKSなどで会社に送っておいてください。新しいスマホでは「データ読み込み」で戻せます。</li>
+        <li><b>アプリはホーム画面のアイコンから開く</b>：ブラウザのまま使わないでください。</li>
+        <li><b>「新しいバージョンがあります」と出たら</b>、電波のある場所で「更新する」を押してください。入力したデータはそのまま残ります。</li></ul></div>
+    <h3>簡単な使い方</h3>
+    <div class="card"><ol class="steps">
+      <li><b>現場を選ぶ</b>：初めての現場は「＋ 新しい現場を追加」。</li>
+      <li><b>孔番号を選ぶ</b>：なければ「＋ 孔番号を追加」。</li>
+      <li><b>作業日を選ぶ</b>：新しい日は「＋ 作業日を追加」。前の日の到達深度・現場条件・ケーシング・作業員が引き継がれます。</li>
+      <li><b>項目ごとに入力</b>：基本情報・孔内水位・土質・N値などのボタンを押して入力します。入力は1文字ごとに自動で保存されます。</li>
+      <li><b>「帳票を確認」で見直して「PDFで送る」</b>：LINE WORKSなどを選んで送ります。</li></ol>
+      <p class="hint">⚠ が付いている項目は、入力漏れや入力ミスの可能性があります。そのままPDFにもできますが、なるべく直してから送ってください。</p></div>
+    <h3>1日の入力の流れ</h3>
+    <div class="flow">
+      <div class="ph"><b>朝・作業前</b><ul>
+        <li>「＋ 作業日を追加」で今日の日報を作る</li>
+        <li>基本情報：天候、作業区分（雨天中止・待機の日はここで選ぶ）</li>
+        <li>孔内水位：<b>作業前</b>の水位</li>
+        <li>作業員・移動：<b>宿泊・通勤と移動は毎日選ぶ</b>（前の日から引き継ぎません）</li>
+        <li>現場条件：足場や搬入方法が変わった日だけ直す</li></ul></div>
+      <div class="ph"><b>掘進中</b><ul>
+        <li>土質：層ごとに<b>下端の深度だけ</b>入れる（上端は自動）。前の日から続く層は「前日の層の続き」を選ぶ</li>
+        <li>N値：開始深度と打撃回数を入れる。<b>回数を入れた区間にだけ10cmが入る</b>ので、打ち止めのときはその区間のcmを実際の値に直す</li>
+        <li>掘進状況・孔内状況、試験・サンプリング：その都度追加</li></ul></div>
+      <div class="ph hot"><b>作業後（忘れやすい！）</b><ul>
+        <li>孔内水位：<b>作業後</b>の水位<span class="must">必ず</span></li>
+        <li>ケーシング：<b>今日の最終深度</b>に直す。延ばしていなければ「前日と同じ」を押す<span class="must">必ず</span></li>
+        <li>作業時間：何時から何時まで何をしたか</li>
+        <li>備考：連絡事項、立会い、機械の不具合など</li></ul></div>
+      <div class="ph"><b>帰る前</b><ul>
+        <li>項目一覧の ⚠ を確認して直す</li>
+        <li>「帳票を確認」で見直して、<b>「PDFで送る」</b></li></ul></div>
+    </div>
+    <button class="btn ghost" data-go="#/help/detail">画面ごとの詳しい使い方を見る ›</button>`;
+  const detail = `<p class="lead">見たい画面を押すと、見本の画面と説明が開きます。画面の赤い番号と、説明の番号が対応しています。</p>
+    ${HELP_SHOTS.map((x, i) => `<details><summary>${i + 1}. ${esc(x.t)}<small>${esc(x.s)}</small></summary><div class="shotw">
+      <img class="shot" src="help/${x.f}.webp" alt="${esc(x.t)}の画面の見本" loading="lazy" width="390" height="844">
+      <ol class="nums">${x.n.map((t, j) => `<li><i>${j + 1}</i>${esc(t)}</li>`).join('')}</ol></div></details>`).join('')}
+    <h3>そのほかの項目</h3>
+    <div class="card">${HELP_EXTRA.map(([t, d]) => `<p><b>${esc(t)}</b><br>${esc(d)}</p>`).join('')}</div>`;
+  app.innerHTML = `${seg}<div class="gd">${tab === 'detail' ? detail : basic}</div>`;
+}
+
 /* 各入力画面 */
 const lockGL = v => `<div class="row"><span class="pre">GL-</span><span class="lock">${f2(num(v)) || '—'}</span><span class="unit">m</span></div>`;
 function routeSelect(r, i, v) {
@@ -647,13 +826,15 @@ const SEC = {
       ${H.fld('ハンマー落下装置', H.txt('cond.hammer', r.cond.hammer, '機種名など'))}</div>
     <div class="card"><div class="card-h"><b>掘削方法</b></div>${H.chips('cond.kussaku', OPT.kussaku, r.cond.kussaku)}
       <div class="sub">${H.fld('主要掘削孔径', `<div class="row"><span class="pre">φ</span>${H.int('cond.dia', r.cond.dia, '例：86', 'dl-dia')}<span class="unit">mm</span></div>`)}</div></div>`,
-  water: r => `<div class="card"><div class="card-h"><b>孔内水位</b></div>
-      ${H.fld('作業前', H.gl('water.before', r.water.before))}
-      ${H.fld('作業後', H.gl('water.after', r.water.after))}
+  water: r => `<p class="lead"><b>作業後の孔内水位</b>と<b>ケーシングの最終深度</b>は忘れやすい項目です。作業の終わりに必ず入れてください。</p>
+    <div class="card"><div class="card-h"><b>孔内水位</b></div>
+      ${H.fld('作業前', H.gl('water.before', r.water.before, '未入力'))}
+      ${H.fld(`作業後${r.water.after === '' ? '<span class="tag w">作業の終わりに入力</span>' : ''}`, H.gl('water.after', r.water.after, '未入力'))}
       ${H.fld('作業中（無水）', H.gl('water.during', r.water.during), '無水掘りのときなど、必要な場合だけ入力')}</div>
     <div class="card"><div class="card-h"><b>ケーシング</b></div>
       ${r.casing.map((c, i) => H.fld(`口径 ${esc(c.d)}（地表から）`, H.gl(`casing.${i}.to`, c.to, '挿入深度'))).join('')}
-      <em class="hint">地表面からの挿入深度だけを入れます。前の作業日の値を引き継いでいます。</em></div>`,
+      <em class="hint">地表面からの挿入深度だけを入れます。前の作業日の値を引き継いでいるので、今日の最終深度に直してください。</em>
+      ${r.casingChk ? '<div class="calc">✓ ケーシングの深度を確認しました</div>' : `<div class="sub"><button class="btn ghost sm" data-act="casingOk">${r.casing.some(c => num(c.to) != null) ? '前日と同じ（変わっていない）' : 'ケーシングなし（使っていない）'}</button></div>`}</div>`,
   workers: r => `<p class="lead">1人目（オペレーター）の作業時間を入れると、ほかの人にも同じ時間が入ります。違う人だけ直してください。宿泊・通勤と移動は前の日から引き継がないので、毎日選んでください。</p>
     ${r.workers.map((x, i) => `<div class="card"><div class="card-h"><b>${i + 1}人目</b><button class="x" data-act="delRow" data-list="workers" data-i="${i}">削除</button></div>
       ${H.fld('職種', H.chips(`workers.${i}.role`, OPT.role, x.role))}
@@ -695,11 +876,11 @@ const SEC = {
       <div class="ivbtns">
         ${t.iv.length < MAX_IV ? `<button class="btn ghost sm" data-act="addIv" data-i="${i}">＋ 区間</button>` : ''}
         ${t.iv.length > 1 ? `<button class="btn ghost sm" data-act="delIv" data-i="${i}">− 区間</button>` : ''}
-        <button class="btn ghost sm" data-act="iv5" data-i="${i}">5cm×6区間にする</button>
+        ${t.unit === '5' ? `<button class="btn ghost sm" data-act="iv10" data-i="${i}">10cm×3区間に戻す</button>` : `<button class="btn ghost sm" data-act="iv5" data-i="${i}">5cm×6区間にする</button>`}
       </div>
       <div class="calc" data-live="ntot" data-i="${i}"></div></div>`).join('')}
     <button class="btn add" data-act="addRow" data-list="nvals">＋ 試験を追加</button>
-    <em class="hint" style="margin-top:8px">合計が50回になったら、その区間の貫入量を入れて打ち止めにしてください（例：50回／7cm）。</em>`,
+    <em class="hint" style="margin-top:8px">打撃回数を入れた区間にだけ、貫入量（10cm）が自動で入ります。回数を消すと貫入量も消えます。合計が50回になったら、その区間の貫入量を実際の値に直して打ち止めにしてください（例：50回／7cm）。</em>`,
   rocks: r => `<p class="lead">指定深度ごとに、掘進の条件を記録します。追加すると前の区間（前日を含む）の条件が入るので、変わったところだけ直してください。</p>
     ${r.rocks.map((x, i) => `<div class="card"><div class="card-h"><b>${i + 1}区間目</b><button class="x" data-act="delRow" data-list="rocks" data-i="${i}">削除</button></div>
       ${H.fld('区間', H.range(`rocks.${i}.from`, x.from, `rocks.${i}.to`, x.to))}
@@ -767,6 +948,13 @@ function onInput(e) {
     x[op[1]] = v; const f = app.querySelector(`[data-k="workers.${i}.${op[1]}"]`); if (f) f.value = v;
   });
   if (/^soils\.\d+\.to$/.test(k)) syncEnd(cur);
+  const nb = k.match(/^nvals\.(\d+)\.iv\.(\d+)\.b$/);
+  if (nb) {
+    const t = cur.nvals[nb[1]], iv = t.iv[nb[2]], old = iv.c;
+    if (!String(v).trim()) iv.c = ''; else if (iv.c === '') iv.c = t.unit || '10';
+    if (iv.c !== old) { const f = app.querySelector(`[data-k="nvals.${nb[1]}.iv.${nb[2]}.c"]`); if (f) f.value = iv.c; }
+  }
+  if (/^casing\.\d+\.to$/.test(k)) cur.casingChk = true;
   if (e.type === 'change') {
     if (/^workers\.\d+\.name$/.test(k) || k === 'writer') remember('names', v);
   }
@@ -854,12 +1042,13 @@ const ACT = {
   },
   stay(b) { cur.workers[b.dataset.i].stay = b.dataset.v === '1'; touch(cur); rerender(); },
   prob(b) { cur.drills[b.dataset.i].problem = b.dataset.v === '1'; touch(cur); rerender(); },
+  casingOk() { cur.casingChk = true; touch(cur); rerender(); },
   addRow(b) {
     const r = cur, L = b.dataset.list, prevEnd = num(r.depth.prev) ?? 0;
     if (L === 'workers') { const f = r.workers[0]; r.workers.push(Object.assign(blankWorker('調査助手'), f ? { from: f.from, to: f.to } : {})); }
     if (L === 'times') { const last = r.times[r.times.length - 1]; r.times.push({ from: last ? last.to : '08:00', to: '', kind: '', memo: '' }); }
     if (L === 'soils') { const last = r.soils[r.soils.length - 1]; if (last && !(num(last.to) > num(last.from))) { toast('前の層の下端深度を正しく入れてから追加してください'); return; } r.soils.push({ from: f2(last ? num(last.to) : prevEnd), to: '', color: '', kubun: '', note: '', cont: false }); }
-    if (L === 'nvals') { const d = lastDepth(r.nvals, 'start'); r.nvals.push({ start: d != null ? f2(d + 1) : '', iv: [{ b: '', c: '10' }, { b: '', c: '10' }, { b: '', c: '10' }] }); }
+    if (L === 'nvals') { const d = lastDepth(r.nvals, 'start'); r.nvals.push({ start: d != null ? f2(d + 1) : '', iv: [{ b: '', c: '' }, { b: '', c: '' }, { b: '', c: '' }] }); }
     if (L === 'drills') { const d = lastDepth(r.drills, 'to'); r.drills.push({ from: f2(d ?? prevEnd), to: '', hole: [], text: '', problem: false }); }
     if (L === 'tests') r.tests.push({ kind: '', from: '', to: '', memo: '' });
     if (L === 'rocks') {
@@ -879,9 +1068,10 @@ const ACT = {
     if (!ok) return;
     cur[L].splice(i, 1); if (L === 'soils') syncEnd(cur); touch(cur); rerender();
   },
-  addIv(b) { const t = cur.nvals[b.dataset.i]; if (t.iv.length < MAX_IV) t.iv.push({ b: '', c: t.iv.length >= 3 && t.iv.every(v => v.c === '5' || v.c === '') ? '5' : '10' }); touch(cur); rerender(); },
+  addIv(b) { const t = cur.nvals[b.dataset.i]; if (t.iv.length < MAX_IV) t.iv.push({ b: '', c: '' }); touch(cur); rerender(); },
   delIv(b) { const t = cur.nvals[b.dataset.i]; if (t.iv.length > 1) t.iv.pop(); touch(cur); rerender(); },
-  iv5(b) { const t = cur.nvals[b.dataset.i]; t.iv = Array.from({ length: 6 }, (_, j) => ({ b: (t.iv[j] && t.iv[j].b) || '', c: '5' })); touch(cur); rerender(); },
+  iv5(b) { const t = cur.nvals[b.dataset.i]; t.unit = '5'; t.iv = Array.from({ length: 6 }, (_, j) => { const bb = (t.iv[j] && t.iv[j].b) || ''; return { b: bb, c: bb.trim() ? '5' : '' }; }); touch(cur); rerender(); },
+  iv10(b) { const t = cur.nvals[b.dataset.i]; delete t.unit; t.iv = Array.from({ length: 3 }, (_, j) => { const bb = (t.iv[j] && t.iv[j].b) || ''; return { b: bb, c: bb.trim() ? '10' : '' }; }); touch(cur); rerender(); },
   pdf(b) { makePDF(report(b.dataset.id)); },
   exportAll() { exportData(S.holes.map(h => h.id), '全データ'); },
   import() { importData(); },
@@ -1120,7 +1310,7 @@ function paperPage(r, s, h, D, p, n) {
       <td class="r v" rowspan="2" style="${bot(k)}">${nv ? f2(num(nv.start)) : ''}<span style="font-weight:normal"> m</span></td>
       <td class="c sm">回数</td>${ivs.map(v => `<td class="c v">${v ? esc(v.b) : ''}</td>`).join('')}<td class="c v">${nc && nc.filled ? nc.b : ''}</td>
       ${right}</tr>
-      <tr><td class="c sm" style="${bot(k)}">cm</td>${ivs.map(v => `<td class="c" style="${bot(k)}">${v ? esc(v.c) : ''}</td>`).join('')}<td class="c" style="${bot(k)}">${nc && nc.filled ? nc.c : ''}</td></tr>`;
+      <tr><td class="c sm" style="${bot(k)}">cm</td>${ivs.map(v => `<td class="c" style="${bot(k)}">${v && num(v.b) != null ? esc(v.c) : ''}</td>`).join('')}<td class="c" style="${bot(k)}">${nc && nc.filled ? nc.c : ''}</td></tr>`;
   }
   const rcols = [52, 30, 72, 28, 28, 28, 30, 30];
   const rhead = ['深度<br>(m)', '掘進速度<br>(cm/時)', 'コアチューブ<br>／ビット', '給圧<br>(MPa)', '回転数<br>(rpm)', '送水圧<br>(MPa)', '送水量<br>(L/min)', '排水量<br>(L/min)', '使用水'];
