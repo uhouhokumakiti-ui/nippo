@@ -96,6 +96,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0
 input[type=time],input[type=date]{min-width:0}
 .row{display:flex;gap:8px;align-items:center}
 .row>input{flex:1;min-width:0}
+.row>.btn{width:auto;flex:none;padding-left:12px;padding-right:12px}
+.row>input.nashi{background:var(--pri-soft);color:var(--pri);font-weight:700;border-color:var(--pri)}
 .pre,.unit{flex:0 0 auto;color:var(--sub);font-weight:700;font-size:16px}
 .tilde{flex:0 0 auto;color:var(--sub)}
 .lock{flex:1;min-width:0;font-size:18px;font-weight:700;padding:11px 12px;border-radius:12px;background:var(--bg);color:var(--sub);border:1.5px dashed var(--line)}
@@ -241,7 +243,7 @@ input[type=time],input[type=date]{min-width:0}
 
 <script>
 'use strict';
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.4.2';
 
 /* ---------- 基本ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -250,6 +252,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const clone = o => JSON.parse(JSON.stringify(o));
 const pad = n => String(n).padStart(2, '0');
 const z2h = s => String(s ?? '').replace(/[０-９．－]/g, c => c === '．' ? '.' : c === '－' ? '-' : String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+const wcell = v => v === 'なし' ? '<td class="v c" colspan="3">なし</td>' : `<td>GL-</td><td class="v r">${f2(num(v))}</td><td>m</td>`;
 const num = v => { if (v === '' || v == null) return null; const n = parseFloat(z2h(v)); return Number.isFinite(n) ? n : null; };
 const f2 = n => n == null ? '' : (Math.round(n * 100) / 100).toFixed(2);
 const hh = t => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h + (m || 0) / 60; };
@@ -524,6 +527,10 @@ const H = {
   time: (k, v) => `<input type="time" data-k="${k}" value="${esc(v)}">`,
   area: (k, v, ph = '', rows = 3) => `<textarea data-k="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(v)}</textarea>`,
   gl: (k, v, ph = '0.00') => `<div class="row"><span class="pre">GL-</span>${H.dec(k, v, ph)}<span class="unit">m</span></div>`,
+  glN: (k, v, ph = '未入力') => v === 'なし'
+    ? `<div class="row"><span class="pre">GL-</span><input type="text" class="nashi" value="水位なし" readonly tabindex="-1" aria-label="水位なし"><button type="button" class="btn ghost sm" data-act="wnone" data-k="${k}" data-v="">数値で入力</button></div>`
+    : `<div class="row"><span class="pre">GL-</span>${H.dec(k, v, ph)}<span class="unit">m</span><button type="button" class="btn ghost sm" data-act="wnone" data-k="${k}" data-v="なし">水位なし</button></div>`,
+  rtx: (k, v, unit, ph = '') => `<div class="row"><input type="text" data-k="${k}" data-zd="1" value="${esc(v)}" placeholder="${esc(ph)}" autocomplete="off"><span class="unit">${unit}</span></div>`,
   unit: (k, v, unit, ph = '') => `<div class="row">${H.dec(k, v, ph)}<span class="unit">${unit}</span></div>`,
   range: (kf, vf, kt, vt) => `<div class="row"><span class="pre">GL-</span>${H.dec(kf, vf, '上端')}<span class="tilde">〜</span>${H.dec(kt, vt, '下端')}<span class="unit">m</span></div>`,
   chips: (k, opts, cur, multi) => `<div class="chips">${opts.map(o => {
@@ -687,8 +694,8 @@ const HELP_SHOTS = [
     '雨天中止・待機の日は、作業区分で選んでください。',
     '前日と本日の到達深度は自動で決まります。本日の到達深度は、土質の一番深い下端です。'] },
   { f: '06-water', t: '孔内水位・ケーシング', s: '作業後の水位とケーシングを忘れずに', n: [
-    '作業前の孔内水位を入れます。',
-    '作業後の孔内水位です。忘れやすいので、作業の終わりに必ず入れてください。',
+    '作業前の孔内水位を入れます。水位がないときは「水位なし」を押すと「なし」で固定されます（「数値で入力」で戻せます）。',
+    '作業後の孔内水位です。忘れやすいので、作業の終わりに必ず入れてください。水位がないときは「水位なし」を押します。',
     'ケーシングは前の日の深度を引き継いでいます。今日の最終深度に直してください。',
     'ケーシングを延ばしていない日は「前日と同じ」を押します。押すまで ⚠ が出ます。'] },
   { f: '07-workers', t: '作業員・移動', s: '作業時間・宿泊・移動', n: [
@@ -726,7 +733,7 @@ const HELP_SHOTS = [
 ];
 const HELP_EXTRA = [
   ['現場条件', '足場・地盤勾配・掘進角度・搬入方法・作業用水・使用機械・掘削方法を選びます。前の作業日の設定を引き継ぐので、変わった日だけ直します。'],
-  ['岩盤掘進記録（岩盤用の孔だけ）', '指定深度ごとに掘進速度・ビット・給圧・回転数などを入れます。追加すると前の区間の条件が入るので、変わったところだけ直します。'],
+  ['岩盤掘進記録（岩盤用の孔だけ）', '指定深度ごとに掘進速度・ビット・給圧・回転数などを入れます。掘進中に変わる値は「40〜60」のように幅で書けます（帳票の欄が狭いので短めに）。追加すると前の区間の条件が入るので、変わったところだけ直します。'],
   ['備考', '連絡事項、来客、立会い、機械の不具合などを書きます。作業員の移動は、帳票ではこの下に自動で付け足されます。'],
 ];
 function renderHelp(tab) {
@@ -759,7 +766,7 @@ function renderHelp(tab) {
       <div class="ph"><b>朝・作業前</b><ul>
         <li>「＋ 作業日を追加」で今日の日報を作る</li>
         <li>基本情報：天候、作業区分（雨天中止・待機の日はここで選ぶ）</li>
-        <li>孔内水位：<b>作業前</b>の水位</li>
+        <li>孔内水位：<b>作業前</b>の水位（水がなければ「水位なし」）</li>
         <li>作業員・移動：<b>宿泊・通勤と移動は毎日選ぶ</b>（前の日から引き継ぎません）</li>
         <li>現場条件：足場や搬入方法が変わった日だけ直す</li></ul></div>
       <div class="ph"><b>掘進中</b><ul>
@@ -767,7 +774,7 @@ function renderHelp(tab) {
         <li>N値：開始深度と打撃回数を入れる。<b>回数を入れた区間にだけ10cmが入る</b>ので、打ち止めのときはその区間のcmを実際の値に直す</li>
         <li>掘進状況・孔内状況、試験・サンプリング：その都度追加</li></ul></div>
       <div class="ph hot"><b>作業後（忘れやすい！）</b><ul>
-        <li>孔内水位：<b>作業後</b>の水位<span class="must">必ず</span></li>
+        <li>孔内水位：<b>作業後</b>の水位。水がなければ「水位なし」を押す<span class="must">必ず</span></li>
         <li>ケーシング：<b>今日の最終深度</b>に直す。延ばしていなければ「前日と同じ」を押す<span class="must">必ず</span></li>
         <li>作業時間：何時から何時まで何をしたか</li>
         <li>備考：連絡事項、立会い、機械の不具合など</li></ul></div>
@@ -828,9 +835,10 @@ const SEC = {
       <div class="sub">${H.fld('主要掘削孔径', `<div class="row"><span class="pre">φ</span>${H.int('cond.dia', r.cond.dia, '例：86', 'dl-dia')}<span class="unit">mm</span></div>`)}</div></div>`,
   water: r => `<p class="lead"><b>作業後の孔内水位</b>と<b>ケーシングの最終深度</b>は忘れやすい項目です。作業の終わりに必ず入れてください。</p>
     <div class="card"><div class="card-h"><b>孔内水位</b></div>
-      ${H.fld('作業前', H.gl('water.before', r.water.before, '未入力'))}
-      ${H.fld(`作業後${r.water.after === '' ? '<span class="tag w">作業の終わりに入力</span>' : ''}`, H.gl('water.after', r.water.after, '未入力'))}
-      ${H.fld('作業中（無水）', H.gl('water.during', r.water.during), '無水掘りのときなど、必要な場合だけ入力')}</div>
+      ${H.fld('作業前', H.glN('water.before', r.water.before))}
+      ${H.fld(`作業後${r.water.after === '' ? '<span class="tag w">作業の終わりに入力</span>' : ''}`, H.glN('water.after', r.water.after))}
+      ${H.fld('作業中（無水）', H.gl('water.during', r.water.during), '無水掘りのときなど、必要な場合だけ入力')}
+      <em class="hint">水位がないときは「水位なし」を押します。間違えたときは「数値で入力」で戻せます。</em></div>
     <div class="card"><div class="card-h"><b>ケーシング</b></div>
       ${r.casing.map((c, i) => H.fld(`口径 ${esc(c.d)}（地表から）`, H.gl(`casing.${i}.to`, c.to, '挿入深度'))).join('')}
       <em class="hint">地表面からの挿入深度だけを入れます。前の作業日の値を引き継いでいるので、今日の最終深度に直してください。</em>
@@ -884,14 +892,14 @@ const SEC = {
   rocks: r => `<p class="lead">指定深度ごとに、掘進の条件を記録します。追加すると前の区間（前日を含む）の条件が入るので、変わったところだけ直してください。</p>
     ${r.rocks.map((x, i) => `<div class="card"><div class="card-h"><b>${i + 1}区間目</b><button class="x" data-act="delRow" data-list="rocks" data-i="${i}">削除</button></div>
       ${H.fld('区間', H.range(`rocks.${i}.from`, x.from, `rocks.${i}.to`, x.to))}
-      ${H.fld('掘進速度', H.unit(`rocks.${i}.speed`, x.speed, 'cm/時', '例：45'))}
+      ${H.fld('掘進速度', H.rtx(`rocks.${i}.speed`, x.speed, 'cm/時', '例：40〜60'))}
       ${H.fld('コアチューブ／ビット', H.txt(`rocks.${i}.bit`, x.bit, '例：ダブルコアチューブ／ダイヤモンドビット', 'dl-bit'))}
       <div class="g2">
-        ${H.fld('給圧', H.unit(`rocks.${i}.press`, x.press, 'MPa'))}
-        ${H.fld('回転数', H.unit(`rocks.${i}.rpm`, x.rpm, 'rpm'))}
-        ${H.fld('送水圧', H.unit(`rocks.${i}.wpress`, x.wpress, 'MPa'))}
-        ${H.fld('送水量', H.unit(`rocks.${i}.wflow`, x.wflow, 'L/min'))}
-        ${H.fld('排水量', H.unit(`rocks.${i}.drain`, x.drain, 'L/min'))}
+        ${H.fld('給圧', H.rtx(`rocks.${i}.press`, x.press, 'MPa', '例：1.0〜1.5'))}
+        ${H.fld('回転数', H.rtx(`rocks.${i}.rpm`, x.rpm, 'rpm', '例：150〜200'))}
+        ${H.fld('送水圧', H.rtx(`rocks.${i}.wpress`, x.wpress, 'MPa', '例：0.2〜0.3'))}
+        ${H.fld('送水量', H.rtx(`rocks.${i}.wflow`, x.wflow, 'L/min', '例：20〜30'))}
+        ${H.fld('排水量', H.rtx(`rocks.${i}.drain`, x.drain, 'L/min', '例：15〜25'))}
         ${H.fld('使用水', H.txt(`rocks.${i}.water`, x.water, '例：清水', 'dl-water'))}
       </div>
     </div>`).join('')}
@@ -937,7 +945,7 @@ function onInput(e) {
   const el = e.target, k = el.dataset && el.dataset.k;
   if (!k || !cur) return;
   let v = el.value;
-  if (e.type === 'change' && el.dataset.num) { const z = z2h(v); if (z !== v) { v = z; el.value = z; } }
+  if (e.type === 'change' && (el.dataset.num || el.dataset.zd)) { const z = z2h(v); if (z !== v) { v = z; el.value = z; } }
   if (/^workers\.\d+\.mv$/.test(k) && v === '__new') { const o = getPath(cur, k); el.value = o == null ? '__unset' : o; addRoute(k); return; }
   if (/^workers\.\d+\.mv$/.test(k) && v === '__unset') { setPath(cur, k, null); touch(cur); rerender(); return; }
   const op = k.match(/^workers\.0\.(from|to)$/);
@@ -1043,6 +1051,7 @@ const ACT = {
   stay(b) { cur.workers[b.dataset.i].stay = b.dataset.v === '1'; touch(cur); rerender(); },
   prob(b) { cur.drills[b.dataset.i].problem = b.dataset.v === '1'; touch(cur); rerender(); },
   casingOk() { cur.casingChk = true; touch(cur); rerender(); },
+  wnone(b) { setPath(cur, b.dataset.k, b.dataset.v); touch(cur); rerender(); },
   addRow(b) {
     const r = cur, L = b.dataset.list, prevEnd = num(r.depth.prev) ?? 0;
     if (L === 'workers') { const f = r.workers[0]; r.workers.push(Object.assign(blankWorker('調査助手'), f ? { from: f.from, to: f.to } : {})); }
@@ -1250,8 +1259,8 @@ function paperPage(r, s, h, D, p, n) {
     <tr><td class="c">本日</td><td></td><td class="v r">${tl == null ? '' : f2(tl)}</td><td>m</td></tr>
     <tr><td class="c">累計</td><td>GL-</td><td class="v r">${end == null ? '' : f2(end)}</td><td>m</td></tr></table>
    <table style="width:236px"><colgroup><col style="width:44px"><col style="width:76px"><col style="width:24px"><col><col style="width:18px"></colgroup>
-    <tr><td class="c" rowspan="3">孔内水位</td><td class="c">作業前</td><td>GL-</td><td class="v r">${f2(num(r.water.before))}</td><td>m</td></tr>
-    <tr><td class="c">作業後</td><td>GL-</td><td class="v r">${f2(num(r.water.after))}</td><td>m</td></tr>
+    <tr><td class="c" rowspan="3">孔内水位</td><td class="c">作業前</td>${wcell(r.water.before)}</tr>
+    <tr><td class="c">作業後</td>${wcell(r.water.after)}</tr>
     <tr><td class="c sm">作業中（無水）</td><td>GL-</td><td class="v r">${f2(num(r.water.during))}</td><td>m</td></tr></table>
    <table style="width:500px"><colgroup><col style="width:36px"><col style="width:62px"><col style="width:42px"><col style="width:66px"><col style="width:66px"><col style="width:80px"><col style="width:80px"><col></colgroup>
     <tr><td class="c" rowspan="3">足場</td><td class="c">平　坦</td><td class="c">湿　地</td><td class="c" colspan="2">傾　斜</td><td class="c" colspan="2">水　上</td><td class="c xs">台船又は<br>フロート</td></tr>
@@ -1295,7 +1304,7 @@ function paperPage(r, s, h, D, p, n) {
     let right;
     if (D.rock) {
       const x = r.rocks[i];
-      const vv = (val, cls = 'c v') => `<td class="${cls}" rowspan="2" style="${bot(k)}">${x ? esc(val) : ''}</td>`;
+      const vv = val => { const sv = String(val || ''); return `<td class="${sv.length > 3 ? 'c xs' : 'c v'}" rowspan="2" style="${bot(k)};padding:0 1px">${x ? clip(esc(sv).replace(/([〜~～])/g, '$1<wbr>'), 34) : ''}</td>`; };
       right = x ? `<td class="c sm" rowspan="2" style="${bot(k)};white-space:normal">${f2(num(x.from))}〜<br>${f2(num(x.to))}</td>${vv(x.speed)}<td class="xs" rowspan="2" style="${bot(k)}">${clip(esc(x.bit), 33)}</td>${vv(x.press)}${vv(x.rpm)}${vv(x.wpress)}${vv(x.wflow)}${vv(x.drain)}<td class="xs c" rowspan="2" style="${bot(k)}">${clip(esc(x.water), 33)}</td>`
         : Array.from({ length: 9 }, () => `<td rowspan="2" style="${bot(k)}"></td>`).join('');
     } else {
@@ -1312,9 +1321,9 @@ function paperPage(r, s, h, D, p, n) {
       ${right}</tr>
       <tr><td class="c sm" style="${bot(k)}">cm</td>${ivs.map(v => `<td class="c" style="${bot(k)}">${v && num(v.b) != null ? esc(v.c) : ''}</td>`).join('')}<td class="c" style="${bot(k)}">${nc && nc.filled ? nc.c : ''}</td></tr>`;
   }
-  const rcols = [52, 30, 72, 28, 28, 28, 30, 30];
+  const rcols = [52, 36, 72, 34, 34, 34, 36, 36];
   const rhead = ['深度<br>(m)', '掘進速度<br>(cm/時)', 'コアチューブ<br>／ビット', '給圧<br>(MPa)', '回転数<br>(rpm)', '送水圧<br>(MPa)', '送水量<br>(L/min)', '排水量<br>(L/min)', '使用水'];
-  html += `<table style="width:1067px;margin-top:6px"><colgroup><col style="width:48px"><col style="width:44px"><col style="width:48px"><col style="width:84px"><col style="width:${D.rock ? 214 : 236}px"><col style="width:54px"><col style="width:30px">${'<col style="width:27px">'.repeat(6)}<col style="width:40px">${D.rock ? rcols.map(w => `<col style="width:${w}px">`).join('') : ''}<col></colgroup>
+  html += `<table style="width:1067px;margin-top:6px"><colgroup><col style="width:48px"><col style="width:44px"><col style="width:48px"><col style="width:84px"><col style="width:${D.rock ? 178 : 236}px"><col style="width:54px"><col style="width:30px">${'<col style="width:27px">'.repeat(6)}<col style="width:40px">${D.rock ? rcols.map(w => `<col style="width:${w}px">`).join('') : ''}<col></colgroup>
     <tr><td class="c" rowspan="2">深度(m)</td><td class="c" rowspan="2">層厚(m)</td><td class="c" rowspan="2">色調</td><td class="c" rowspan="2">地質区分</td><td class="c" rowspan="2">観察記録${D.rock ? '<span class="sm">（掘進状況を含む）</span>' : ''}</td>
       <td class="c" rowspan="2">深度(m)</td><td class="c" colspan="8">N値内訳</td>
       ${D.rock ? '<td class="c" colspan="9">岩盤掘進記録（指定深度毎）</td>' : '<td class="c">掘進状況</td>'}</tr>
@@ -1642,6 +1651,12 @@ async function makeWeekPDF(s, sun) {
 
 /* ---------- 孔ごとの地層（日をまたいだ層をつなげる） ---------- */
 const asc = (a, b) => (a.date || '').localeCompare(b.date || '') || a.createdAt - b.createdAt;
+/* 「40〜60」のような幅のある書き方は、XMLでは中間の値にする */
+function midVal(s) {
+  const ms = z2h(s || '').match(/\d+(?:\.\d+)?/g) || []; if (!ms.length) return ''; if (ms.length === 1) return ms[0];
+  const ns = ms.map(Number);
+  const v = (Math.min(...ns) + Math.max(...ns)) / 2; return String(Math.round(v * 100) / 100);
+}
 function holeLayers(hid, end) {
   const out = [];
   S.reports.filter(r => r.holeId === hid && (!end || (r.date && r.date <= end))).sort(asc).forEach(r => r.soils.forEach((s, i) => {
@@ -1977,7 +1992,8 @@ function buildXML(h) {
   reps.forEach(r => { const e = num(r.depth.end), p = num(r.depth.prev) ?? 0, d = r.cond.dia; if (e == null || e <= p || !d) return;
     const lst = dias[dias.length - 1]; if (lst && lst.d === d) lst.to = e; else dias.push({ d, to: e }); });
   dias.forEach(x => { o(2, '<孔径孔壁保護>'); o(3, el('孔径孔壁保護_下端深度', f2(x.to))); o(3, el('孔径孔壁保護_孔径', x.d)); o(2, '</孔径孔壁保護>'); });
-  const rocks = reps.flatMap(r => r.rocks || []).filter(x => num(x.to) != null).sort((a, b) => num(a.to) - num(b.to));
+  const rocks = reps.flatMap(r => r.rocks || []).filter(x => num(x.to) != null).sort((a, b) => num(a.to) - num(b.to))
+    .map(x => { const y = { ...x }; ['speed', 'press', 'rpm', 'wpress', 'wflow', 'drain'].forEach(k => { y[k] = midVal(x[k]); }); return y; });
   rocks.forEach(x => { if (!x.speed) return; o(2, '<削孔速度>'); o(3, el('削孔速度_下端深度', f2(num(x.to)))); o(3, el('削孔速度_削孔速度', x.speed)); o(2, '</削孔速度>'); });
   rocks.forEach(x => { if (!x.bit) return; const [tb, bt] = x.bit.split(/[／\/]/); o(2, '<コアチューブビット>'); o(3, el('コアチューブビット_下端深度', f2(num(x.to))));
     o(3, el('コアチューブビット_コアチューブ名', (tb || '').trim())); if (bt) o(3, el('コアチューブビット_ビット名', bt.trim())); o(2, '</コアチューブビット>'); });
