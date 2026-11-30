@@ -1,7 +1,7 @@
 /* 試錐日報 サービスワーカー
    アプリを更新したときは VERSION の数字を上げてください。
    次に電波のある場所でアプリを開いたとき、新しい版に切り替わります。 */
-const VERSION = '0.4.2';
+const VERSION = '0.5.0';
 const CACHE = 'shisui-nippo-' + VERSION;
 const ASSETS = [
   './',
@@ -16,17 +16,18 @@ const ASSETS = [
   './help/01-home.webp',
   './help/02-holes.webp',
   './help/03-days.webp',
-  './help/04-menu.webp',
-  './help/05-basic.webp',
-  './help/06-water.webp',
-  './help/07-workers.webp',
-  './help/08-times.webp',
-  './help/09-soils.webp',
-  './help/10-nvals.webp',
-  './help/11-drills.webp',
-  './help/12-tests.webp',
-  './help/13-view.webp',
-  './help/14-column.webp',
+  './help/04-top.webp',
+  './help/05-st1.webp',
+  './help/06-st2.webp',
+  './help/07-st3.webp',
+  './help/08-st4.webp',
+  './help/09-item.webp',
+  './help/10-soils.webp',
+  './help/11-nvals.webp',
+  './help/12-drills.webp',
+  './help/13-tests.webp',
+  './help/14-view.webp',
+  './help/15-column.webp',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
