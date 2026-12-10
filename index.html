@@ -280,7 +280,7 @@ details.cond>.inner{padding:0 10px 10px}
 
 <script>
 'use strict';
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 
 /* ---------- 基本ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -382,10 +382,44 @@ const holesOf = sid => S.holes.filter(h => h.siteId === sid).sort(byUsed);
 const reportsOf = hid => S.reports.filter(r => r.holeId === hid).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
 const siteReports = sid => S.reports.filter(r => { const h = hole(r.holeId); return h && h.siteId === sid; });
 const isRock = r => { const h = hole(r.holeId); return !!h && h.mode === 'rock'; };
+/* 別孔：本孔のすぐ近くで試験・サンプリングのために掘る孔。土質は本孔から引き写す */
+/* 本孔か、どの孔の別孔かを選ぶ（''＝本孔、null＝やめる） */
+async function pickParent(s, self) {
+  const mains = holesOf(s.id).filter(x => !x.parent && x !== self && !(self && S.holes.some(y => y.parent === self.id))).sort(byName);
+  if (!mains.length) return '';
+  const v = await ask('孔の種類', '別孔は、本孔のすぐ近くで試験やサンプリングのために掘る孔です。到達深度を入れると、土質が本孔から自動で入ります。', [
+    { t: '本孔（ふつうの孔）', v: 'main', cls: self && !self.parent ? 'pri' : self ? 'ghost' : 'pri' },
+    ...mains.map(m => ({ t: `${m.name} の別孔`, v: m.id, cls: self && self.parent === m.id ? 'pri' : 'ghost' })),
+    { t: 'キャンセル', v: '' }]);
+  return v === 'main' ? '' : v || null;
+}
+const parentOf = h => (h && h.parent && hole(h.parent)) || null;
+const isSub = r => !!parentOf(hole(r.holeId));
+/* 本孔の土質から、この日の範囲（前日の到達深度〜本日の到達深度）の層を作る */
+function subSoils(r) {
+  const ph = parentOf(hole(r.holeId)); if (!ph) return null;
+  const a = num(r.depth.prev) ?? 0, e = num(r.depth.end); if (e == null || e <= a + 0.0001) return [];
+  const out = [];
+  holeLayers(ph.id).forEach(l => {
+    if (l.from == null || l.to == null) return;
+    const f = Math.max(a, l.from), t = Math.min(e, l.to); if (t <= f + 0.0001) return;
+    const mid = f > l.from + 0.0001;   /* 層の途中から始まる＝前日の層の続き */
+    out.push({ from: f2(f), to: f2(t), color: l.color, kubun: l.kubun, note: mid && !out.length ? '' : l.notes.join('　'), cont: mid && !out.length });
+  });
+  return out;
+}
+function applySub(r) { const x = subSoils(r); if (!x) return false; const same = JSON.stringify(x) === JSON.stringify(r.soils); r.soils = x; return !same; }
+/* 本孔の土質が変わったら、自動のままの別孔の日報も入れ直す */
+function refreshSubs(hid) {
+  S.holes.filter(x => x.parent === hid).forEach(sh => {
+    let ch = false; S.reports.filter(r => r.holeId === sh.id && r.soilAuto === true).forEach(r => { if (applySub(r)) ch = true; });
+    if (ch) rechain(sh.id);
+  });
+}
 
 function touch(r) {
   const now = Date.now();
-  if (r) { r.updatedAt = now; const h = hole(r.holeId); if (h) { h.used = now; const s = site(h.siteId); if (s) s.used = now; } rechain(r.holeId); }
+  if (r) { r.updatedAt = now; const h = hole(r.holeId); if (h) { h.used = now; const s = site(h.siteId); if (s) s.used = now; } rechain(r.holeId); refreshSubs(r.holeId); }
   scheduleSave();
 }
 function remember(list, n, dl) {
@@ -465,6 +499,7 @@ function nCalc(t) {
 function todayLen(r) { const p = num(r.depth.prev) ?? 0, e = num(r.depth.end); return e == null ? null : e - p; }
 /* 土質の一番深い下端を本日の到達深度にする */
 function syncEnd(r) {
+  if (isSub(r)) return;
   const ds = r.soils.map(s => num(s.to)).filter(v => v != null);
   if (ds.length) r.depth.end = f2(Math.max(...ds));
 }
@@ -502,6 +537,10 @@ function warnings(r) {
     if (!t.kind) w('times', `${n}の工種が選ばれていません`);
   });
   soilErrors(r).forEach(m => W.push({ sec: 'soils', msg: m, hard: true }));
+  if (isSub(r) && e != null && r.soils.length) {
+    const lt = num(r.soils[r.soils.length - 1].to);
+    if (lt != null && Math.abs(lt - e) > 0.001) w('soils', lt < e ? `土質がGL-${f2(lt)}mまでしかありません（本孔の土質が足りない深度は、手で層を追加してください）` : `土質の下端（GL-${f2(lt)}m）が本日の到達深度より深くなっています`);
+  }
   let prevS = null;
   r.nvals.forEach((t, i) => {
     const n = `${i + 1}回目`, c = nCalc(t), s = num(t.start);
@@ -641,7 +680,7 @@ function renderHoles(s) {
   const list = holesOf(s.id);
   app.innerHTML = `<ul class="list">${list.map((h, i) => {
       const last = reportsOf(h.id)[0];
-      return `<li class="item"><button class="go" data-go="#/h/${h.id}"><b>${esc(h.name)}${i === 0 && h.used ? '<span class="tag">前回</span>' : ''}${h.mode === 'rock' ? '<span class="tag rk">岩盤用</span>' : ''}</b>
+      return `<li class="item"><button class="go" data-go="#/h/${h.id}"><b>${esc(h.name)}${i === 0 && h.used ? '<span class="tag">前回</span>' : ''}${h.mode === 'rock' ? '<span class="tag rk">岩盤用</span>' : ''}${parentOf(h) ? `<span class="tag w">${esc(parentOf(h).name)}の別孔</span>` : ''}</b>
         <small>${last ? `最終 ${fmtDate(last.date)} ・ GL-${f2(num(last.depth.end)) || '—'}m ・ 日報${reportsOf(h.id).length}日分` : 'まだ日報がありません'}</small></button>
         <button class="more" data-act="holeMenu" data-id="${h.id}" aria-label="孔のメニュー">⋯</button></li>`;
     }).join('') || '<li class="empty">この現場にはまだ孔番号がありません。</li>'}</ul>
@@ -653,7 +692,7 @@ function renderHoles(s) {
 
 function renderDays(h) {
   const s = site(h.siteId);
-  setBar(`${h.name}`, `${s.name} ・ 作業日を選んでください`, `#/s/${s.id}`);
+  setBar(`${h.name}${parentOf(h) ? `（${parentOf(h).name}の別孔）` : ''}`, `${s.name} ・ 作業日を選んでください`, `#/s/${s.id}`);
   const list = reportsOf(h.id);
   app.innerHTML = `<button class="btn acc" data-act="addDay" data-id="${h.id}">＋ 作業日を追加</button>
     <div style="height:14px"></div>
@@ -711,7 +750,7 @@ const wStage = x => x.st || STG_OF[x.sec] || 4;
 const isWorkDay = r => (r.status || '通常') === '通常';
 const STAGES = [null,
   { t: '朝・作業前', k: '朝', s: () => '基本情報・作業員・作業前の水位' },
-  { t: '掘進中', k: '掘進中', s: r => isRock(r) ? '土質・N値・岩盤掘進記録・掘進状況' : '土質・N値・掘進状況' },
+  { t: '掘進中', k: '掘進中', s: r => isSub(r) ? '到達深度・土質（本孔から）・試験・掘進状況' : isRock(r) ? '土質・N値・岩盤掘進記録・掘進状況' : '土質・N値・掘進状況' },
   { t: '作業終了', k: '作業終了', s: () => '作業後の水位・ケーシング・到達深度' },
   { t: 'まとめ', k: 'まとめ', s: () => '作業時間・宿泊・移動・試験・備考' },
 ];
@@ -719,7 +758,8 @@ const MARK = ['', '①', '②', '③', '④'];
 const stageOn = (r, n) => n === 1 || n === 4 || isWorkDay(r);
 const nextStage = (r, n) => { for (let k = n + 1; k <= 4; k++) if (stageOn(r, k)) return k; return null; };
 const prevStage = (r, n) => { for (let k = n - 1; k >= 1; k--) if (stageOn(r, k)) return k; return null; };
-const DTABS = r => [['soils', '土質'], ['nvals', 'N値'], ...(isRock(r) ? [['rocks', '岩盤']] : []), ['drills', '掘進状況']];
+const DTABS = r => isSub(r) ? [['soils', '土質'], ['tests', '試験'], ...(isRock(r) ? [['rocks', '岩盤']] : []), ['drills', '掘進'], ['nvals', 'N値']]
+  : [['soils', '土質'], ['nvals', 'N値'], ...(isRock(r) ? [['rocks', '岩盤']] : []), ['drills', '掘進状況']];
 function stageSt(r, n) {
   const named = r.workers.filter(x => x.name);
   if (n === 1) { const ok = !!(r.weather.length && named.length && r.water.before !== ''); return [ok ? '入力済' : ['天候', '作業員', '作業前の水位'].filter((_, i) => ![r.weather.length, named.length, r.water.before !== ''][i]).join('・') + ' が未入力', ok]; }
@@ -858,6 +898,7 @@ const HELP_EXTRA = [
   ['現場条件', '足場・地盤勾配・掘進角度・搬入方法・作業用水・使用機械・掘削方法を選びます。前の作業日の設定を引き継ぐので、変わった日だけ直します。'],
   ['岩盤掘進記録（岩盤用の孔だけ）', '指定深度ごとに掘進速度・ビット・給圧・回転数などを入れます。掘進中に変わる値は「40〜60」のように幅で書けます（帳票の欄が狭いので短めに）。追加すると前の区間の条件が入るので、変わったところだけ直します。'],
   ['備考', '連絡事項、来客、立会い、機械の不具合などを書きます。作業員の移動は、帳票ではこの下に自動で付け足されます。'],
+  ['別孔（本孔の近くで試験・サンプリングのために掘る孔）', '孔を追加するときに「○○の別孔」を選びます（あとから孔の「⋯」→「本孔／別孔の設定」でも変えられます）。別孔の日報では本日の到達深度を手で入れると、その範囲の土質が本孔から自動で入ります。入った土質は手で直せます（直すと、本孔が変わっても自動では変わらなくなります。「本孔の土質で入れ直す」で戻せます）。②掘進中のタブは「土質・試験・掘進・N値」の順です。N値は必要なときだけ入れれば大丈夫です。簡易柱状図と柱状図XMLも本孔と同じように出せます。'],
 ];
 function renderHelp(tab) {
   setBar('使い方・注意事項', tab === 'detail' ? '画面ごとの詳しい使い方' : '注意事項・簡単な使い方・1日の流れ', '#/');
@@ -935,7 +976,8 @@ const PART = {
     </div>`,
   basicDepth: r => `<div class="card"><div class="card-h"><b>掘進長</b></div>
       ${H.fld('前日の到達深度', prevReport(r) ? lockGL(r.depth.prev) : H.gl('depth.prev', r.depth.prev), prevReport(r) ? '前の作業日の到達深度で決まります' : 'この孔の最初の作業日です。掘り始めの深度を入れてください')}
-      ${H.fld('本日の到達深度（累計）', r.soils.length ? lockGL(r.depth.end) : H.gl('depth.end', r.depth.end), r.soils.length ? '土質の一番深い下端深度で決まります' : '土質を入れると、一番深い下端深度で自動的に決まります')}
+      ${isSub(r) ? H.fld('本日の到達深度（累計）', H.gl('depth.end', r.depth.end), `別孔なので手で入れます。入れると、本孔（${esc(parentOf(hole(r.holeId)).name)}）の土質がこの範囲で自動で入ります`)
+        : H.fld('本日の到達深度（累計）', r.soils.length ? lockGL(r.depth.end) : H.gl('depth.end', r.depth.end), r.soils.length ? '土質の一番深い下端深度で決まります' : '土質を入れると、一番深い下端深度で自動的に決まります')}
       <div class="calc">本日の掘進長　<b data-live="today"></b> m</div>
     </div>`,
   waterAfter: r => `${H.fld(`作業後${r.water.after === '' ? '<span class="tag w">作業の終わりに入力</span>' : ''}`, H.glN('water.after', r.water.after))}
@@ -974,10 +1016,12 @@ const SEC = {
     <div class="card"><div class="card-h"><b>作業用水（複数選べます）</b></div>${H.chips('cond.yosui', OPT.yosui, r.cond.yosui, true)}
       ${r.cond.yosui.includes('その他') ? `<div class="sub">${H.fld('その他の内容', H.txt('cond.yosuiEtc', r.cond.yosuiEtc, '例：河川水、湧水'))}</div>` : ''}</div>
     <div class="card"><div class="card-h"><b>使用機械</b></div>
-      ${H.fld('試錐機', H.txt('cond.drill', r.cond.drill, '機種名など'))}
-      ${H.fld('エンジン', H.txt('cond.engine', r.cond.engine, '機種名など'))}
-      ${H.fld('ポンプ', H.txt('cond.pump', r.cond.pump, '機種名など'))}
-      ${H.fld('ハンマー落下装置', H.txt('cond.hammer', r.cond.hammer, '機種名など'))}</div>
+      ${MACHINES.map(k => `<datalist id="dl-m-${k}">${machineList(k).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`).join('')}
+      ${H.fld('試錐機', H.txt('cond.drill', r.cond.drill, '機種名など', 'dl-m-drill'))}
+      ${H.fld('エンジン', H.txt('cond.engine', r.cond.engine, '機種名など', 'dl-m-engine'))}
+      ${H.fld('ポンプ', H.txt('cond.pump', r.cond.pump, '機種名など', 'dl-m-pump'))}
+      ${H.fld('ハンマー落下装置', H.txt('cond.hammer', r.cond.hammer, '機種名など', 'dl-m-hammer'))}
+      <em class="hint">押すと、これまでに入れた機種名が候補に出ます。新しい孔を作ると、同じ現場で前に入れた使用機械が自動で入ります。</em></div>
     <div class="card"><div class="card-h"><b>掘削方法</b></div>${H.chips('cond.kussaku', OPT.kussaku, r.cond.kussaku)}
       <div class="sub">${H.fld('主要掘削孔径', `<div class="row"><span class="pre">φ</span>${H.int('cond.dia', r.cond.dia, '例：86', 'dl-dia')}<span class="unit">mm</span></div>`)}</div></div>`,
   water: r => `<p class="lead"><b>作業後の孔内水位</b>と<b>ケーシングの最終深度</b>は忘れやすい項目です。作業の終わりに必ず入れてください。</p>
@@ -996,6 +1040,12 @@ const SEC = {
     </div>`).join('')}
     <button class="btn add" data-act="addRow" data-list="times">＋ 作業時間を追加</button>`,
   soils: r => {
+    if (isSub(r) && r.soilAuto === true && applySub(r)) { rechain(r.holeId); scheduleSave(); }
+    const ph = parentOf(hole(r.holeId));
+    const subBox = ph ? `<div class="card ask" style="border-color:var(--pri)"><p>別孔：土質は本孔（${esc(ph.name)}）から入ります</p>
+      ${H.fld('本日の到達深度（累計）', H.gl('depth.end', r.depth.end), '到達深度を入れると、前日の到達深度からこの深度までの土質が本孔から自動で入ります')}
+      <div class="calc" style="margin:0 0 10px" data-live="subst"></div>
+      <button class="btn ghost sm" data-act="subFill">本孔の土質で入れ直す</button></div>` : '';
     const pv = prevSoil(r), top = f2(num(r.depth.prev) ?? 0), last = r.soils[r.soils.length - 1];
     const hint = pv ? `<div class="hintbox"><b>前日の最後の地層</b>GL-${f2(num(pv.from))}〜${f2(num(pv.to))}m　${esc(pv.kubun)}${pv.color ? '（' + esc(pv.color) + '）' : ''}</div>` : '';
     const cards = r.soils.map((s, i) => `<div class="card"><div class="card-h"><b>${i + 1}層目${i === 0 && s.cont ? '<span class="tag rk">前日の層の続き</span>' : ''}</b>${i === r.soils.length - 1 ? `<button class="x" data-act="delRow" data-list="soils" data-i="${i}">削除</button>` : ''}</div>
@@ -1010,7 +1060,7 @@ const SEC = {
       ? (pv ? `<div class="outs"><button class="btn pri" data-act="soilStart" data-v="1">前日の層の続きとして入力</button><button class="btn ghost" data-act="soilStart" data-v="0">新しい層として入力</button></div>`
             : `<button class="btn add" data-act="addRow" data-list="soils">＋ 層を追加（GL-${top}mから）</button>`)
       : `<button class="btn add" data-act="addRow" data-list="soils">＋ 次の層を追加${last && num(last.to) != null ? `（GL-${f2(num(last.to))}mから）` : ''}</button>`;
-    return `${hint}${cards}${add}<em class="hint" style="margin-top:8px">土質は上から順につながる形でしか入力できません。上端は自動で決まるので、下端だけ入れてください。消すときは一番下の層から順に消します。一番深い下端が本日の到達深度になります。</em>`;
+    return `${subBox}${hint}${cards}${ph && !r.soils.length && num(r.depth.end) == null ? '' : add}<em class="hint" style="margin-top:8px">${ph ? '別孔の土質は、本孔の土質を到達深度の範囲で写したものです。層を足したり直したりすると、手で直した土質として扱います。' : '土質は上から順につながる形でしか入力できません。上端は自動で決まるので、下端だけ入れてください。消すときは一番下の層から順に消します。一番深い下端が本日の到達深度になります。'}</em>`;
   },
   nvals: r => `${r.nvals.map((t, i) => `<div class="card"><div class="card-h"><b>${i + 1}回目</b><button class="x" data-act="delRow" data-list="nvals" data-i="${i}">削除</button></div>
       ${H.fld('試験開始深度', H.gl(`nvals.${i}.start`, t.start))}
@@ -1025,18 +1075,20 @@ const SEC = {
       <div class="calc" data-live="ntot" data-i="${i}"></div></div>`).join('')}
     <button class="btn add" data-act="addRow" data-list="nvals">＋ 試験を追加</button>
     <em class="hint" style="margin-top:8px">打撃回数を入れた区間にだけ、貫入量（10cm）が自動で入ります。回数を消すと貫入量も消えます。合計が50回になったら、その区間の貫入量を実際の値に直して打ち止めにしてください（例：50回／7cm）。</em>`,
-  rocks: r => `<p class="lead">指定深度ごとに、掘進の条件を記録します。追加すると前の区間（前日を含む）の条件が入るので、変わったところだけ直してください。</p>
+  rocks: r => `<p class="lead">指定深度ごとに、掘進の条件を記録します。追加すると前の区間（前日を含む）の条件が入るので、変わったところだけ直してください。コアチューブ／ビットと使用水は、押すとこれまでに入れた内容が候補に出ます。</p>
+    <datalist id="dl-bit-r">${pastRock('bit', BIT_STD).map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+    <datalist id="dl-water-r">${pastRock('water', WATER_STD).map(v => `<option value="${esc(v)}">`).join('')}</datalist>
     ${r.rocks.map((x, i) => `<div class="card"><div class="card-h"><b>${i + 1}区間目</b><button class="x" data-act="delRow" data-list="rocks" data-i="${i}">削除</button></div>
       ${H.fld('区間', H.range(`rocks.${i}.from`, x.from, `rocks.${i}.to`, x.to))}
       ${H.fld('掘進速度', H.rtx(`rocks.${i}.speed`, x.speed, 'cm/時', '例：40〜60'))}
-      ${H.fld('コアチューブ／ビット', H.txt(`rocks.${i}.bit`, x.bit, '例：ダブルコアチューブ／ダイヤモンドビット', 'dl-bit'))}
+      ${H.fld('コアチューブ／ビット', H.txt(`rocks.${i}.bit`, x.bit, '例：ダブルコアチューブ／ダイヤモンドビット', 'dl-bit-r'))}
       <div class="g2">
         ${H.fld('給圧', H.rtx(`rocks.${i}.press`, x.press, 'MPa', '例：1.0〜1.5'))}
         ${H.fld('回転数', H.rtx(`rocks.${i}.rpm`, x.rpm, 'rpm', '例：150〜200'))}
         ${H.fld('送水圧', H.rtx(`rocks.${i}.wpress`, x.wpress, 'MPa', '例：0.2〜0.3'))}
         ${H.fld('送水量', H.rtx(`rocks.${i}.wflow`, x.wflow, 'L/min', '例：20〜30'))}
         ${H.fld('排水量', H.rtx(`rocks.${i}.drain`, x.drain, 'L/min', '例：15〜25'))}
-        ${H.fld('使用水', H.txt(`rocks.${i}.water`, x.water, '例：清水', 'dl-water'))}
+        ${H.fld('使用水', H.txt(`rocks.${i}.water`, x.water, '例：清水', 'dl-water-r'))}
       </div>
     </div>`).join('')}
     <button class="btn add" data-act="addRow" data-list="rocks">＋ 区間を追加</button>`,
@@ -1066,8 +1118,10 @@ const LIVE = {
   prog: r => {
     const ls = r.soils[r.soils.length - 1], lt = ls ? num(ls.to) : null, nv = r.nvals.filter(t => num(t.start) != null), ln = nv[nv.length - 1];
     const lr = isRock(r) ? lastDepth(r.rocks, 'to') : null, ld = lastDepth(r.drills, 'to');
+    if (isSub(r)) return `別孔（本孔 ${esc(parentOf(hole(r.holeId)).name)}）　前日 <b>GL-${f2(num(r.depth.prev) ?? 0)}m</b> → 本日 <b>${num(r.depth.end) != null ? `GL-${f2(num(r.depth.end))}m` : '—'}</b><br>土質 ${r.soils.length}層 ／ 試験・サンプリング <b>${r.tests.length}件</b> ／ 掘進状況 <b>${ld != null ? `GL-${f2(ld)}m` : '—'}</b>まで`;
     return `前日 <b>GL-${f2(num(r.depth.prev) ?? 0)}m</b> から<br>土質 <b>${lt != null ? `GL-${f2(lt)}m` : '—'}</b>まで ／ N値 <b>${r.nvals.length}回</b>${ln ? `（最後 ${f2(num(ln.start))}m開始）` : ''}${isRock(r) ? ` ／ 岩盤 <b>${lr != null ? `GL-${f2(lr)}m` : '—'}</b>まで` : ''} ／ 掘進状況 <b>${ld != null ? `GL-${f2(ld)}m` : '—'}</b>まで`;
   },
+  subst: r => r.soilAuto === true ? `✓ 本孔の土質を使っています（${r.soils.length}層）。直したいところは下でそのまま書き換えられます` : '手で直した土質です。本孔が変わっても自動では変わりません',
   tabw: (r, d) => { const n = warnings(r).filter(x => x.sec === d.sec).length; return n ? `⚠ ${n}` : ''; },
   ntot: (r, d) => {
     const t = r.nvals[d.i]; if (!t) return '';
@@ -1105,6 +1159,8 @@ function onInput(e) {
     if (iv.c !== old) { const f = app.querySelector(`[data-k="nvals.${nb[1]}.iv.${nb[2]}.c"]`); if (f) f.value = iv.c; }
   }
   if (/^casing\.\d+\.to$/.test(k)) cur.casingChk = true;
+  if (isSub(cur) && /^soils\./.test(k)) cur.soilAuto = false;
+  if (isSub(cur) && e.type === 'change' && /^depth\.(end|prev)$/.test(k) && cur.soilAuto === true) { applySub(cur); touch(cur); rerender(); return; }
   if (e.type === 'change') {
     if (/^workers\.\d+\.name$/.test(k) || k === 'writer') remember('names', v);
   }
@@ -1138,12 +1194,21 @@ const ACT = {
   async addHole(b) {
     const s = site(b.dataset.id);
     const n = await promptText('孔番号を追加', `${s.name} の孔番号`); if (!n) return;
-    const h = { id: uid(), siteId: s.id, name: n, mode: 'soil', used: Date.now() }; S.holes.push(h); s.used = Date.now(); touch(); go(`#/h/${h.id}`);
+    const par = await pickParent(s, null); if (par === null) return;
+    const ph = par ? hole(par) : null;
+    const h = { id: uid(), siteId: s.id, name: n, mode: ph ? ph.mode || 'soil' : 'soil', used: Date.now() };
+    if (ph) h.parent = ph.id;
+    S.holes.push(h); s.used = Date.now(); touch(); go(`#/h/${h.id}`);
   },
   async holeMenu(b) {
     const h = hole(b.dataset.id);
-    const a = await ask(h.name, '', [{ t: '孔番号を変更', v: 'rename' }, { t: 'この孔のデータを書き出す', v: 'export' }, { t: '削除', v: 'del', cls: 'danger' }, { t: 'キャンセル', v: '' }]);
+    const a = await ask(h.name, '', [{ t: '孔番号を変更', v: 'rename' }, { t: '本孔／別孔の設定', v: 'kind' }, { t: 'この孔のデータを書き出す', v: 'export' }, { t: '削除', v: 'del', cls: 'danger' }, { t: 'キャンセル', v: '' }]);
     if (a === 'rename') { const n = await promptText('孔番号を変更', '孔番号', h.name); if (n) { h.name = n; touch(); render(); } }
+    if (a === 'kind') {
+      const par = await pickParent(site(h.siteId), h); if (par === null) return;
+      if (par) h.parent = par; else delete h.parent;
+      touch(); render(); toast(par ? `${hole(par).name} の別孔にしました。新しく作る日報から、土質が本孔から自動で入ります` : '本孔にしました');
+    }
     if (a === 'export') exportData([h.id], `${site(h.siteId).name}_${h.name}`);
     if (a === 'del') {
       const ok = await ask('孔を削除しますか？', `「${esc(h.name)}」の日報（${reportsOf(h.id).length}日分）がすべて消えます。元に戻せません。`, [{ t: '削除する', v: 'y', cls: 'danger' }, { t: 'やめる', v: '' }]);
@@ -1169,12 +1234,14 @@ const ACT = {
   },
   weekPdf(b) { makeWeekPDF(site(b.dataset.id), b.dataset.sun); },
   soilStart(b) {
+    cur.soilAuto = false;
     const pv = prevSoil(cur), cont = b.dataset.v === '1' && !!pv;
     cur.soils.push({ from: f2(num(cur.depth.prev) ?? 0), to: '', color: cont ? pv.color : '', kubun: cont ? pv.kubun : '', note: '', cont });
     touch(cur); rerender();
   },
   cont(b) {
     const s0 = cur.soils[0], pv = prevSoil(cur); if (!s0) return;
+    cur.soilAuto = false;
     s0.cont = b.dataset.v === '1' && !!pv;
     if (s0.cont && pv) { if (!s0.kubun) s0.kubun = pv.kubun; if (!s0.color) s0.color = pv.color; }
     touch(cur); rerender();
@@ -1193,6 +1260,12 @@ const ACT = {
   stay(b) { cur.workers[b.dataset.i].stay = b.dataset.v === '1'; touch(cur); rerender(); },
   prob(b) { cur.drills[b.dataset.i].problem = b.dataset.v === '1'; touch(cur); rerender(); },
   casingOk() { cur.casingChk = true; touch(cur); rerender(); },
+  subFill() {
+    const ph = parentOf(hole(cur.holeId)); if (!ph) return;
+    if (!holeLayers(ph.id).length) { toast(`本孔（${ph.name}）の土質がまだ入っていません`); return; }
+    if (num(cur.depth.end) == null) { toast('先に本日の到達深度を入れてください'); return; }
+    cur.soilAuto = true; applySub(cur); touch(cur); rerender(); toast(`本孔（${ph.name}）の土質を入れました`);
+  },
   wnone(b) { setPath(cur, b.dataset.k, b.dataset.v); touch(cur); rerender(); },
   imode(b) { lsSet('inputMode', b.dataset.v); rerender(); },
   tab(b) { const h = `#/r/${cur.id}/t/2/${b.dataset.v}`; curRoute = h; try { history.replaceState(null, '', h); } catch (e) {} render(); scrollTo(0, 0); },
@@ -1202,7 +1275,7 @@ const ACT = {
     const r = cur, L = b.dataset.list, prevEnd = num(r.depth.prev) ?? 0;
     if (L === 'workers') { const f = r.workers[0]; r.workers.push(Object.assign(blankWorker('調査助手'), f ? { from: f.from, to: f.to } : {})); }
     if (L === 'times') { const last = r.times[r.times.length - 1]; r.times.push({ from: last ? last.to : '08:00', to: '', kind: '', memo: '' }); }
-    if (L === 'soils') { const last = r.soils[r.soils.length - 1]; if (last && !(num(last.to) > num(last.from))) { toast('前の層の下端深度を正しく入れてから追加してください'); return; } r.soils.push({ from: f2(last ? num(last.to) : prevEnd), to: '', color: '', kubun: '', note: '', cont: false }); }
+    if (L === 'soils') { r.soilAuto = false; const last = r.soils[r.soils.length - 1]; if (last && !(num(last.to) > num(last.from))) { toast('前の層の下端深度を正しく入れてから追加してください'); return; } r.soils.push({ from: f2(last ? num(last.to) : prevEnd), to: '', color: '', kubun: '', note: '', cont: false }); }
     if (L === 'nvals') { const d = lastDepth(r.nvals, 'start'); r.nvals.push({ start: d != null ? f2(d + 1) : '', iv: [{ b: '', c: '' }, { b: '', c: '' }, { b: '', c: '' }] }); }
     if (L === 'drills') { const d = lastDepth(r.drills, 'to'); r.drills.push({ from: f2(d ?? prevEnd), to: '', hole: [], text: '', problem: false }); }
     if (L === 'tests') r.tests.push({ kind: '', from: '', to: '', memo: '' });
@@ -1221,7 +1294,7 @@ const ACT = {
     const L = b.dataset.list, i = +b.dataset.i;
     const ok = await ask('この行を削除しますか？', '', [{ t: '削除する', v: 'y', cls: 'danger' }, { t: 'やめる', v: '' }]);
     if (!ok) return;
-    cur[L].splice(i, 1); if (L === 'soils') syncEnd(cur); touch(cur); rerender();
+    cur[L].splice(i, 1); if (L === 'soils') { cur.soilAuto = false; syncEnd(cur); } touch(cur); rerender();
   },
   addIv(b) { const t = cur.nvals[b.dataset.i]; if (t.iv.length < MAX_IV) t.iv.push({ b: '', c: '' }); touch(cur); rerender(); },
   delIv(b) { const t = cur.nvals[b.dataset.i]; if (t.iv.length > 1) t.iv.pop(); touch(cur); rerender(); },
@@ -1246,6 +1319,22 @@ async function addRoute(k) {
   const s = site(hole(cur.holeId).siteId); s.routes = [...new Set([...(s.routes || []), v])];
   setPath(cur, k, v); touch(cur); rerender();
 }
+const MACHINES = ['drill', 'engine', 'pump', 'hammer'], HAMMER_STD = '半自動落下';
+const BIT_STD = ['シングルコアチューブ／メタルクラウン', 'ダブルコアチューブ／メタルクラウン', 'ダブルコアチューブ／ダイヤモンドビット', 'トリプルコアチューブ／ダイヤモンドビット', 'ノンコアビット'];
+const WATER_STD = ['清水', '泥水', 'ベントナイト泥水', 'ポリマー泥水', '気泡'];
+/* 岩盤掘進記録の候補：これまでに入れた内容（新しいものから）＋ よく使うもの */
+function pastRock(k, std) {
+  const seen = new Set();
+  S.reports.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).forEach(r => (r.rocks || []).forEach(x => { const v = (x[k] || '').trim(); if (v) seen.add(v); }));
+  std.forEach(v => seen.add(v));
+  return [...seen].slice(0, 40);
+}
+/* 使用機械の候補：これまでに入れた機種名（新しいものから） */
+function machineList(k) {
+  const seen = new Set(k === 'hammer' ? [HAMMER_STD] : []);
+  S.reports.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).forEach(r => { const v = ((r.cond || {})[k] || '').trim(); if (v) seen.add(v); });
+  return [...seen].slice(0, 30);
+}
 function newReport(h, date) {
   const all = reportsOf(h.id);
   const prev = all.find(r => (r.date || '') < date) || all[0];
@@ -1256,7 +1345,14 @@ function newReport(h, date) {
     r.writer = prev.writer; r.cond = clone(prev.cond); r.casing = clone(prev.casing);
     r.workers = prev.workers.map(x => ({ role: x.role, name: x.name, from: x.from, to: x.to, stay: null, mv: null }));
     r.depth.prev = prev.depth.end || prev.depth.prev || '';
+  } else {
+    /* 新しい孔の最初の日：同じ現場でいちばん最近の使用機械を引き継ぐ（現場条件は孔ごとなので引き継がない） */
+    const src = siteReports(h.siteId).filter(x => x.cond && MACHINES.some(k => (x.cond[k] || '').trim()))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (src) MACHINES.forEach(k => { if ((src.cond[k] || '').trim()) r.cond[k] = src.cond[k]; });
   }
+  if (!(r.cond.hammer || '').trim()) r.cond.hammer = HAMMER_STD;
+  if (parentOf(h)) r.soilAuto = true;
   return r;
 }
 
